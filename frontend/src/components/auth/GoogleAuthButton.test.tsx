@@ -5,12 +5,13 @@ import { GoogleAuthButton, type GoogleAuthButtonStatus } from './GoogleAuthButto
 
 function renderButton(
   status: GoogleAuthButtonStatus = 'idle',
-  props: { disabled?: boolean; pressed?: boolean; idleLabel?: string } = {}
+  props: { ready?: boolean; disabled?: boolean; pressed?: boolean; idleLabel?: string } = {}
 ) {
   const ref = createRef<HTMLDivElement>()
   const result = render(
     <GoogleAuthButton
       status={status}
+      ready={props.ready}
       idleLabel={props.idleLabel ?? 'Continue with Google'}
       disabled={props.disabled}
       pressed={props.pressed}
@@ -21,11 +22,12 @@ function renderButton(
 }
 
 describe('GoogleAuthButton', () => {
-  it('renders idle state with label, GIS overlay interactive, and empty status region', () => {
+  it('renders idle state with visible GIS slot interactive and empty status region', () => {
     const { container } = renderButton('idle')
 
     const wrap = container.querySelector('.google-auth-wrap')
     expect(wrap).toHaveAttribute('data-status', 'idle')
+    expect(wrap).toHaveClass('is-gsi-visible')
     expect(wrap).not.toHaveAttribute('aria-busy')
     expect(screen.getByText('Continue with Google')).toBeInTheDocument()
 
@@ -34,6 +36,18 @@ describe('GoogleAuthButton', () => {
     expect(overlay).not.toHaveAttribute('aria-hidden')
 
     expect(screen.getByRole('status')).toHaveTextContent('')
+  })
+
+  it('keeps GIS slot hidden and inert while GIS is not ready', () => {
+    const { container } = renderButton('idle', { ready: false })
+
+    const wrap = container.querySelector('.google-auth-wrap')
+    expect(wrap).not.toHaveClass('is-gsi-visible')
+    expect(wrap).toHaveClass('is-disabled')
+
+    const overlay = screen.getByTestId('google-signin-button')
+    expect(overlay).toHaveAttribute('inert')
+    expect(overlay).toHaveAttribute('aria-hidden', 'true')
   })
 
   it('transitions to busy state with aria-busy, inert overlay, and status announcement', () => {

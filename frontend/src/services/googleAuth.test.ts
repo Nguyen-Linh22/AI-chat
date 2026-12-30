@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach, vi } from 'vitest'
 import {
   initGoogleIdentityServices,
+  loadGoogleScript,
   registerGoogleCredentialCallback,
   renderGoogleButton,
   resetGoogleAuthStateForTesting,
@@ -125,6 +126,34 @@ describe('googleAuth Service', () => {
         width: 320,
       })
     )
+  })
+
+  it('resets loadGoogleScript promise after an existing script fails so subsequent attempts can retry', async () => {
+    delete window.google
+    const existing = document.createElement('script')
+    existing.src = 'https://accounts.google.com/gsi/client'
+    document.head.appendChild(existing)
+
+    const firstAttempt = loadGoogleScript()
+    existing.dispatchEvent(new Event('error'))
+    await expect(firstAttempt).rejects.toThrow(/Google Identity Services/i)
+
+    const secondAttempt = loadGoogleScript()
+    window.google = {
+      accounts: {
+        id: {
+          initialize: mockInitialize,
+          prompt: vi.fn(),
+          renderButton: mockRenderButton,
+          disableAutoSelect: vi.fn(),
+          cancel: vi.fn(),
+          revoke: vi.fn(),
+        },
+      },
+    }
+    existing.dispatchEvent(new Event('load'))
+    await expect(secondAttempt).resolves.toBeUndefined()
+    existing.remove()
   })
 })
 

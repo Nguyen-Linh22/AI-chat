@@ -57,27 +57,14 @@ function RegisterPage() {
   const [serverError, setServerError] = useState('')
   const [loading, setLoading] = useState(false)
   const [googleStatus, setGoogleStatus] = useState<GoogleAuthButtonStatus>('idle')
-  const [googlePressed, setGooglePressed] = useState(false)
+  const [googleReady, setGoogleReady] = useState(false)
   const [isShaking, setIsShaking] = useState(false)
   const summaryRef = useRef<HTMLDivElement>(null)
   const googleButtonRef = useRef<HTMLDivElement>(null)
-  const pressTimerRef = useRef<number | null>(null)
   const isMountedRef = useRef(true)
 
+  const googleClientId = getGoogleClientId()
   const googleLoading = googleStatus !== 'idle'
-
-  const triggerGooglePress = useCallback(() => {
-    setGooglePressed(true)
-    if (pressTimerRef.current !== null) {
-      window.clearTimeout(pressTimerRef.current)
-    }
-    pressTimerRef.current = window.setTimeout(() => {
-      if (isMountedRef.current) {
-        setGooglePressed(false)
-      }
-      pressTimerRef.current = null
-    }, 160)
-  }, [])
 
   const emailError = validateEmail(email)
   const passwordError = validatePassword(password, { minLength: PASSWORD_MIN_LENGTH })
@@ -193,8 +180,7 @@ function RegisterPage() {
 
   useEffect(() => {
     isMountedRef.current = true
-    const clientId = getGoogleClientId()
-    if (!clientId) return
+    if (!googleClientId) return
 
     const unregister = registerGoogleCredentialCallback(async (response) => {
       if (!isMountedRef.current) return
@@ -211,31 +197,31 @@ function RegisterPage() {
         if (!isMountedRef.current || !googleButtonRef.current) return
 
         initGoogleIdentityServices({
-          clientId,
+          clientId: googleClientId,
         })
 
+        const measuredWidth = googleButtonRef.current.clientWidth || 312
         renderGoogleButton(googleButtonRef.current, {
           theme: 'filled_black',
           size: 'large',
           text: 'signup_with',
           shape: 'pill',
-          width: googleButtonRef.current.clientWidth || 320,
-          click_listener: triggerGooglePress,
+          locale: 'en',
+          width: Math.max(200, Math.min(400, Math.round(measuredWidth))),
         })
+        setGoogleReady(true)
       })
       .catch(() => {
         if (!isMountedRef.current) return
+        setGoogleReady(false)
         setServerError('Không thể tải dịch vụ xác thực Google. Vui lòng thử lại sau.')
       })
 
     return () => {
       isMountedRef.current = false
-      if (pressTimerRef.current !== null) {
-        window.clearTimeout(pressTimerRef.current)
-      }
       unregister()
     }
-  }, [handleGoogleCredential, triggerGooglePress])
+  }, [googleClientId, handleGoogleCredential])
 
   // Đồng bộ màu nền #212121 lên body để tránh khoảng hở / viền khi zoom hoặc overscroll
   useEffect(() => {
@@ -450,14 +436,16 @@ function RegisterPage() {
                 {loading ? 'Đang đăng ký...' : 'Create Account'}
               </button>
 
-              {/* Redesigned Google Sign-In Button (Lucian UX/UI Prompt #401) */}
-              <GoogleAuthButton
-                status={googleStatus}
-                disabled={loading}
-                pressed={googlePressed}
-                idleLabel="Sign up with Google"
-                gisContainerRef={googleButtonRef}
-              />
+              {/* Official Google Identity Services Button with Animated Auth States */}
+              {googleClientId && (
+                <GoogleAuthButton
+                  status={googleStatus}
+                  ready={googleReady}
+                  disabled={loading}
+                  idleLabel="Sign up with Google"
+                  gisContainerRef={googleButtonRef}
+                />
+              )}
 
               {/* Footer with Login Navigation */}
               <p className="footer">
