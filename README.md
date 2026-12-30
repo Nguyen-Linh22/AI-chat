@@ -1,4 +1,4 @@
-# AI Chat Clone
+# AI Chat
 
 Ứng dụng trò chuyện trí tuệ nhân tạo (Full-Stack AI Chatbot Application) hiện đại, bảo mật cao, hỗ trợ sinh phản hồi thời gian thực qua Server-Sent Events (SSE), đính kèm tệp đa định dạng và lưu trữ đám mây.
 
