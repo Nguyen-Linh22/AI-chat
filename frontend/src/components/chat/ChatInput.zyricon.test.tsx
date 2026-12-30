@@ -4,6 +4,7 @@ import ChatInput from '../ChatInput'
 import { useThemeStore } from '../../stores/themeStore'
 
 const {
+  mockUseNavigate,
   mockUseChatStore,
   mockUseAIStore,
   mockUseMessageStore,
@@ -11,12 +12,17 @@ const {
   mockUseTypewriterQueue,
   mockCreateChat,
 } = vi.hoisted(() => ({
+  mockUseNavigate: vi.fn(),
   mockUseChatStore: vi.fn(),
   mockUseAIStore: vi.fn(),
   mockUseMessageStore: vi.fn(),
   mockStreamMessage: vi.fn(),
   mockUseTypewriterQueue: vi.fn(),
   mockCreateChat: vi.fn(),
+}))
+
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => mockUseNavigate,
 }))
 
 vi.mock('../../stores/chatStore', () => ({
@@ -219,7 +225,7 @@ describe('ChatInput — Zyricon Theme (Milestone M5)', () => {
 
     const sendBtn = screen.getByRole('button', { name: 'Gửi' })
     expect(sendBtn.className).not.toContain('from-[#98578D]')
-    expect(sendBtn.className).toContain('from-[#D97706]')
+    expect(sendBtn.className).toContain('bg-amber-600')
   })
 
   it('preserves Dark theme baseline single-row layout with distinct send button', () => {
@@ -235,6 +241,41 @@ describe('ChatInput — Zyricon Theme (Milestone M5)', () => {
 
     const sendBtn = screen.getByRole('button', { name: 'Gửi' })
     expect(sendBtn.className).not.toContain('from-[#98578D]')
-    expect(sendBtn.className).toContain('dark:from-[#4F46E5]')
+    expect(sendBtn.className).toContain('dark:bg-indigo-600')
+  })
+
+  it('cycles focus across Prompt #011 radial attachment options with ArrowRight / ArrowLeft', () => {
+    useThemeStore.setState({ theme: 'dark' })
+    render(<ChatInput />)
+
+    const fab = screen.getByRole('button', { name: 'Đính kèm file' })
+    expect(fab).toHaveClass('attach-fab', 'rounded-full')
+    fireEvent.click(fab)
+
+    const docBtn = screen.getByRole('button', { name: 'Tài liệu (PDF, TXT)' })
+    const codeBtn = screen.getByRole('button', { name: 'Mã nguồn' })
+
+    docBtn.focus()
+    expect(document.activeElement).toBe(docBtn)
+
+    fireEvent.keyDown(docBtn, { key: 'ArrowRight' })
+    expect(document.activeElement).toBe(codeBtn)
+
+    fireEvent.keyDown(codeBtn, { key: 'ArrowLeft' })
+    expect(document.activeElement).toBe(docBtn)
+  })
+
+  it('shows Prompt #011 confirmation status pill after inserting code or attaching file', () => {
+    useThemeStore.setState({ theme: 'dark' })
+    const { container } = render(<ChatInput />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Đính kèm file' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mã nguồn' }))
+    expect(screen.getByTestId('attachment-status-note')).toHaveTextContent('Đã chèn khối mã nguồn')
+
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement
+    const file = new File(['hello'], 'notes.txt', { type: 'text/plain' })
+    fireEvent.change(fileInput, { target: { files: [file] } })
+    expect(screen.getByTestId('attachment-status-note')).toHaveTextContent('Đã đính kèm tài liệu')
   })
 })

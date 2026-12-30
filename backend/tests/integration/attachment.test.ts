@@ -226,7 +226,7 @@ describe('Attachment API', () => {
         Buffer.from('Hello attachment'),
         {
           filename: 'test.txt',
-          contentType: 'image/png'
+          contentType: 'application/pdf'
         }
       )
 
@@ -285,7 +285,7 @@ describe('Attachment API', () => {
     )
   })
 
-  it('should return 400 when PNG signature is invalid', async () => {
+  it('should reject PNG image uploads because only PDF and TXT are supported', async () => {
     const { agent, messageId } = await createTestMessage()
 
     const fakePng = Buffer.from('This is not a real PNG file')
@@ -300,7 +300,7 @@ describe('Attachment API', () => {
     expect(response.status).toBe(400)
   })
 
-  it('should return 400 when JPEG signature is invalid', async () => {
+  it('should reject JPEG image uploads because only PDF and TXT are supported', async () => {
     const { agent, messageId } = await createTestMessage()
 
     const fakeJpeg = Buffer.from('This is not a real JPEG file')
@@ -369,10 +369,10 @@ describe('Attachment API', () => {
     expect(response.status).toBe(400)
   })
 
-  it('should truncate extracted text when TXT content exceeds 50,000 characters', async () => {
+  it('should truncate extracted text when TXT content exceeds 20,000 characters', async () => {
     const { agent, messageId } = await createTestMessage()
 
-    const content = 'A'.repeat(50_001)
+    const content = 'A'.repeat(20_001)
 
     const response = await agent
       .post(`/api/uploads/${messageId}`)
@@ -388,9 +388,9 @@ describe('Attachment API', () => {
 
     expect(attachment).not.toBeNull()
     expect(attachment?.extractedText).toContain(
-      '[...Nội dung đã được cắt bớt do vượt quá giới hạn 50.000 ký tự...]'
+      '[...Nội dung đã được cắt bớt do vượt quá giới hạn 20.000 ký tự...]'
     )
-    expect(attachment?.extractedText?.startsWith('A'.repeat(50_000))).toBe(true)
+    expect(attachment?.extractedText?.startsWith('A'.repeat(20_000))).toBe(true)
   })
 
   it('should extract text from a valid PDF file', async () => {

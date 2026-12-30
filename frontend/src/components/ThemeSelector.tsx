@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback, useId } from 'react'
+import { flushSync } from 'react-dom'
 import { useThemeStore, type Theme } from '../stores/themeStore'
 import { executeThemeTransition } from '../utils/themeTransition'
 import './ThemeSelector.css'
@@ -335,13 +336,28 @@ export function ThemeSelector() {
 
   const selectTheme = useCallback(
     (theme: Theme) => {
-      executeThemeTransition(() => {
-        setTheme(theme)
-      }, triggerRef.current)
-      closeDropdown()
-      triggerRef.current?.focus()
+      if (theme === currentTheme) {
+        closeDropdown()
+        triggerRef.current?.focus({ preventScroll: true })
+        return
+      }
+
+      // Prompt #219: Dark/Zyricon contracts back into the trigger button when returning to Light
+      const direction = theme === 'light' && currentTheme !== 'light' ? 'shrink' : 'expand'
+
+      executeThemeTransition(
+        () => {
+          flushSync(() => {
+            setTheme(theme)
+            closeDropdown()
+          })
+        },
+        triggerRef.current,
+        direction
+      )
+      triggerRef.current?.focus({ preventScroll: true })
     },
-    [setTheme, closeDropdown]
+    [currentTheme, setTheme, closeDropdown]
   )
 
   // Close on outside click
@@ -441,7 +457,9 @@ export function ThemeSelector() {
           className="theme-selector-icon-badge relative flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white p-0.5 text-[11px] font-bold ring-1 ring-white/60 shadow-[0_0_8px_rgba(255,255,255,0.4)] select-none overflow-hidden"
           aria-hidden="true"
         >
-          <ThemeIcon theme={currentTheme} className="w-full h-full" idPrefix="trigger" />
+          <span key={currentTheme} className="theme-selector-icon-spin flex h-full w-full items-center justify-center">
+            <ThemeIcon theme={currentTheme} className="w-full h-full" idPrefix="trigger" />
+          </span>
         </span>
 
         {/* Theme Label Prefix */}
@@ -512,7 +530,7 @@ export function ThemeSelector() {
                   }}
                   className={`theme-option-card group relative flex items-center justify-between w-full p-2.5 rounded-xl border text-left cursor-pointer select-none transition-all duration-200 outline-none focus-visible:ring-2 focus-visible:ring-amber-500/80 dark:focus-visible:ring-indigo-400/80 zyricon:focus-visible:ring-[#C27595] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#131923] zyricon:focus-visible:ring-offset-[#120B1C] ${
                     isSelected
-                      ? 'border-amber-400/80 dark:border-indigo-400/40 zyricon:border-[#C27595]/50 bg-gradient-to-r from-amber-50/95 via-orange-50/60 to-amber-50/30 dark:from-indigo-950/40 dark:to-purple-950/20 zyricon:from-[#3B2568]/50 zyricon:to-[#20103A]/70 shadow-xs'
+                      ? 'border-amber-400/80 dark:border-slate-500/50 zyricon:border-[#C27595]/50 bg-amber-50/90 dark:bg-white/[0.07] zyricon:bg-[#2A1B47]/70 shadow-xs'
                       : 'border-transparent hover:border-amber-300/60 dark:hover:border-white/10 zyricon:hover:border-[#694788]/30 hover:bg-amber-50/50 dark:hover:bg-white/[0.04] zyricon:hover:bg-[#3B2568]/20'
                   } ${
                     isFocused && !isSelected

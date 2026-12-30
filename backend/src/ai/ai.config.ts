@@ -77,10 +77,21 @@ export const GEMINI_MODEL = validateGeminiModel(
   AI_PROVIDER
 )
 
+export const DEFAULT_AI_TIMEOUT_MS = 120_000 // 120s = 2 phút
+
+export const parseAiTimeoutMs = (
+  raw?: string,
+  fallbackMs: number = DEFAULT_AI_TIMEOUT_MS
+): number => {
+  if (!raw || !raw.trim()) {
+    return fallbackMs
+  }
+  const parsed = Number.parseInt(raw.trim(), 10)
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallbackMs
+}
+
 /**
  * Thời gian chờ tối đa cho một lần sinh phản hồi AI (120 giây).
  * Áp dụng thống nhất cho cả Stream SSE và non-stream chat.
  */
-export const AI_TIMEOUT_MS = process.env.AI_TIMEOUT_MS
-  ? parseInt(process.env.AI_TIMEOUT_MS, 10)
-  : 120_000 // 120s = 2 phút
+export const AI_TIMEOUT_MS = parseAiTimeoutMs(process.env.AI_TIMEOUT_MS)

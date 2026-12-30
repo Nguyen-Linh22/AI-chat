@@ -1,5 +1,22 @@
 import Groq from 'groq-sdk'
-import type { AIProvider } from './ai.provider.js'
+import {
+  normalizeAIInput,
+  type AIProvider,
+  type AIRequestInput
+} from './ai.provider.js'
+
+const buildGroqMessages = (input: AIRequestInput) => {
+  const { systemInstruction, messages } = normalizeAIInput(input)
+  return [
+    ...(systemInstruction
+      ? [{ role: 'system' as const, content: systemInstruction }]
+      : []),
+    ...messages.map((message) => ({
+      role: message.role,
+      content: message.content
+    }))
+  ]
+}
 
 export class GroqProvider implements AIProvider {
   private client: Groq
@@ -11,7 +28,7 @@ export class GroqProvider implements AIProvider {
   }
 
   async generateResponse(
-    prompt: string,
+    input: AIRequestInput,
     model: string,
     signal?: AbortSignal
   ): Promise<string> {
@@ -19,12 +36,7 @@ export class GroqProvider implements AIProvider {
       await this.client.chat.completions.create(
         {
           model,
-          messages: [
-            {
-              role: 'user',
-              content: prompt
-            }
-          ]
+          messages: buildGroqMessages(input)
         },
         {
           signal
@@ -38,26 +50,21 @@ export class GroqProvider implements AIProvider {
   }
 
   async *generateResponseStream(
-    prompt: string,
+    input: AIRequestInput,
     model: string,
     signal?: AbortSignal
   ): AsyncGenerator<string> {
     const stream =
-    await this.client.chat.completions.create(
+      await this.client.chat.completions.create(
         {
-        model,
-        messages: [
-            {
-            role: 'user',
-            content: prompt
-            }
-        ],
-        stream: true
+          model,
+          messages: buildGroqMessages(input),
+          stream: true
         },
         {
-        signal
+          signal
         }
-    )
+      )
 
     for await (const chunk of stream) {
       if (signal?.aborted) {

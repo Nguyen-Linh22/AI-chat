@@ -1,4 +1,29 @@
-import type { AIProvider } from './ai.provider.js'
+import {
+  normalizeAIInput,
+  type AIProvider,
+  type AIRequestInput
+} from './ai.provider.js'
+
+export class ProviderUnavailableError extends Error {
+  statusCode = 503
+
+  constructor(message: string) {
+    super(message)
+    this.name = 'ProviderUnavailableError'
+  }
+}
+
+const isConnectionError = (error: unknown): boolean => {
+  if (!(error instanceof Error)) return false
+  const cause = (error as { cause?: { code?: string } }).cause
+  const code = cause?.code || (error as { code?: string }).code
+  return (
+    code === 'ECONNREFUSED' ||
+    code === 'ENOTFOUND' ||
+    code === 'EHOSTUNREACH' ||
+    error.message === 'fetch failed'
+  )
+}
 
 export class OllamaProvider implements AIProvider {
   private baseUrl: string
@@ -9,26 +34,68 @@ export class OllamaProvider implements AIProvider {
       'http://localhost:11434'
   }
 
-  async generateResponse(
-    prompt: string,
+  private buildRequest(
+    input: AIRequestInput,
     model: string,
+    stream: boolean
+  ): { endpoint: string; body: Record<string, unknown> } {
+    if (typeof input === 'string') {
+      return {
+        endpoint: '/api/generate',
+        body: { model, prompt: input, stream }
+      }
+    }
+
+    const { systemInstruction, messages } = normalizeAIInput(input)
+    return {
+      endpoint: '/api/chat',
+      body: {
+        model,
+        messages: [
+          ...(systemInstruction
+            ? [{ role: 'system', content: systemInstruction }]
+            : []),
+          ...messages
+        ],
+        stream
+      }
+    }
+  }
+
+  private async fetchOllama(
+    endpoint: string,
+    body: Record<string, unknown>,
     signal?: AbortSignal
-  ): Promise<string> {
-    const response = await fetch(
-      `${this.baseUrl}/api/generate`,
-      {
+  ): Promise<Response> {
+    try {
+      return await fetch(`${this.baseUrl}${endpoint}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify({
-          model,
-          prompt,
-          stream: false
-        }),
+        body: JSON.stringify(body),
         signal
+      })
+    } catch (error) {
+      if (signal?.aborted) {
+        throw error
       }
-    )
+      if (isConnectionError(error)) {
+        throw new ProviderUnavailableError(
+          `Không thể kết nối tới Ollama (${this.baseUrl}). Hãy khởi động Ollama hoặc chuyển sang mô hình AI khác.`
+        )
+      }
+      throw error
+    }
+  }
+
+  async generateResponse(
+    input: AIRequestInput,
+    model: string,
+    signal?: AbortSignal
+  ): Promise<string> {
+    const { endpoint, body } = this.buildRequest(input, model, false)
+    const response = await this.fetchOllama(endpoint, body, signal)
 
     if (!response.ok) {
       throw new Error(
@@ -38,29 +105,16 @@ export class OllamaProvider implements AIProvider {
 
     const data = await response.json()
 
-    return data.response
+    return data.message?.content ?? data.response ?? ''
   }
 
   async *generateResponseStream(
-    prompt: string,
+    input: AIRequestInput,
     model: string,
     signal?: AbortSignal
   ): AsyncGenerator<string> {
-    const response = await fetch(
-      `${this.baseUrl}/api/generate`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          model,
-          prompt,
-          stream: true
-        }),
-        signal
-      }
-    )
+    const { endpoint, body } = this.buildRequest(input, model, true)
+    const response = await this.fetchOllama(endpoint, body, signal)
 
     if (!response.ok) {
       throw new Error(
@@ -108,9 +162,10 @@ export class OllamaProvider implements AIProvider {
         }
 
         const data = JSON.parse(line)
+        const text = data.message?.content ?? data.response
 
-        if (data.response) {
-          yield data.response
+        if (text) {
+          yield text
         }
 
         if (data.done) {

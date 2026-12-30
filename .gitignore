@@ -32,3 +32,11 @@ e2e/.auth/
 coverage/
 playwright-report/
 test-results/
+screenshots/
+
+# Local agent & scratch artifacts
+graphify-out/
+scratch/
+.agents/
+.impeccable/
+skills-lock.json

@@ -1,12 +1,53 @@
 import { GoogleGenAI } from '@google/genai'
 import { prisma } from '../lib/prisma.js'
 
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY,
-})
+let aiClient: GoogleGenAI | null = null
+
+const getAiClient = (): GoogleGenAI => {
+  if (!aiClient) {
+    aiClient = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+    })
+  }
+  return aiClient
+}
+
+const RAG_AVAILABILITY_TTL_MS = 60_000
+let ragAvailabilityCache: { hasChunks: boolean; checkedAt: number } | null = null
+
+export const resetRagAvailabilityCache = (): void => {
+  ragAvailabilityCache = null
+}
+
+async function hasIndexedChunks(): Promise<boolean> {
+  if (typeof prisma.documentChunk?.findFirst !== 'function') {
+    return true
+  }
+
+  const now = Date.now()
+  if (
+    ragAvailabilityCache &&
+    now - ragAvailabilityCache.checkedAt < RAG_AVAILABILITY_TTL_MS
+  ) {
+    return ragAvailabilityCache.hasChunks
+  }
+
+  const existing = await prisma.documentChunk.findFirst({
+    where: {
+      document: {
+        status: 'READY'
+      }
+    },
+    select: { id: true }
+  })
+
+  const hasChunks = existing !== null
+  ragAvailabilityCache = { hasChunks, checkedAt: now }
+  return hasChunks
+}
 
 async function embedText(text: string): Promise<number[]> {
-  const response = await ai.models.embedContent({
+  const response = await getAiClient().models.embedContent({
     model: 'gemini-embedding-2',
     contents: text,
     config: {
@@ -38,6 +79,14 @@ export async function semanticSearch(
   query: string,
   limit = 3,
 ) {
+  if (process.env.NODE_ENV !== 'test' && !process.env.GEMINI_API_KEY) {
+    return []
+  }
+
+  if (!(await hasIndexedChunks())) {
+    return []
+  }
+
   const queryEmbedding = await embedText(query)
 
   const results = await prisma.$queryRaw<

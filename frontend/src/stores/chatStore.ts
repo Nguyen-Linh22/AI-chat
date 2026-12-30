@@ -11,6 +11,7 @@ interface ChatState {
 
   addChat: (chat: ChatSession) => void
   updateChat: (chat: ChatSession) => void
+  touchChat: (chatId: string, patch: Partial<Pick<ChatSession, 'title' | 'updatedAt'>>) => void
   removeChat: (chatId: string) => void
   clearChats: () => void
 }
@@ -48,6 +49,19 @@ export const useChatStore = create<ChatState>()(
               : item
           )
         })),
+
+      touchChat: (chatId, patch) =>
+        set((state) => {
+          const target = state.chats.find((item) => item.id === chatId)
+          if (!target) return state
+          const updated: ChatSession = {
+            ...target,
+            ...patch,
+          }
+          return {
+            chats: [updated, ...state.chats.filter((item) => item.id !== chatId)]
+          }
+        }),
 
       removeChat: (chatId) =>
         set((state) => ({

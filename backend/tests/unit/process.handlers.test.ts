@@ -1,8 +1,11 @@
 import { describe, it, expect, vi, afterEach, afterAll } from 'vitest'
 import server, {
   handleUnhandledRejection,
-  handleUncaughtException
+  handleUncaughtException,
+  gracefulShutdown,
+  uploadCleanupTimer
 } from '../../src/server.js'
+import { prisma } from '../../src/lib/prisma.js'
 
 describe('Process-Level Error Handlers', () => {
   afterEach(() => {
@@ -12,6 +15,11 @@ describe('Process-Level Error Handlers', () => {
   afterAll(
     () =>
       new Promise<void>((resolve) => {
+        clearInterval(uploadCleanupTimer)
+        if (!server.listening) {
+          resolve()
+          return
+        }
         server.close(() => resolve())
       })
   )
@@ -43,5 +51,19 @@ describe('Process-Level Error Handlers', () => {
       dummyError
     )
     expect(exitSpy).toHaveBeenCalledWith(1)
+  })
+
+  it('gracefulShutdown should close server, disconnect prisma, and exit with 0', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const disconnectSpy = vi.spyOn(prisma, '$disconnect').mockResolvedValue(undefined)
+    const exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {}) as any)
+
+    await gracefulShutdown('SIGTERM')
+
+    expect(logSpy).toHaveBeenCalledWith(
+      'Received SIGTERM. Starting graceful shutdown...'
+    )
+    expect(disconnectSpy).toHaveBeenCalledTimes(1)
+    expect(exitSpy).toHaveBeenCalledWith(0)
   })
 })

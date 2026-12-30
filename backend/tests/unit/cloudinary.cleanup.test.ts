@@ -79,9 +79,24 @@ describe('Cloudinary Orphan Cleanup & Asset Lifecycle', () => {
     it('should map MIME types to correct Cloudinary resource_type', () => {
       expect(getResourceTypeFromMime('image/png')).toBe('image')
       expect(getResourceTypeFromMime('image/jpeg')).toBe('image')
-      expect(getResourceTypeFromMime('application/pdf')).toBe('raw')
+      expect(getResourceTypeFromMime('application/pdf')).toBe('image')
       expect(getResourceTypeFromMime('text/plain')).toBe('raw')
       expect(getResourceTypeFromMime(undefined)).toBe('raw')
+    })
+
+    it('should fallback to raw resource_type when PDF is not found under image', async () => {
+      cloudinaryDestroyMock
+        .mockResolvedValueOnce({ result: 'not found' })
+        .mockResolvedValueOnce({ result: 'ok' })
+
+      await deleteFileFromCloudinary('legacy_pdf_id', 'image', true)
+
+      expect(cloudinaryDestroyMock).toHaveBeenNthCalledWith(1, 'legacy_pdf_id', {
+        resource_type: 'image'
+      })
+      expect(cloudinaryDestroyMock).toHaveBeenNthCalledWith(2, 'legacy_pdf_id', {
+        resource_type: 'raw'
+      })
     })
 
     it('should call cloudinary uploader.destroy with public_id and resource_type', async () => {
@@ -200,7 +215,7 @@ describe('Cloudinary Orphan Cleanup & Asset Lifecycle', () => {
   })
 
   describe('Message Deletion Orphan Cleanup', () => {
-    it('should delete Cloudinary assets before deleting message from database', async () => {
+    it('should delete message in database before cleaning up Cloudinary assets', async () => {
       prismaMessageFindFirstMock.mockResolvedValueOnce({
         id: 'msg-1',
         sessionId: 'chat-1',
@@ -214,16 +229,19 @@ describe('Cloudinary Orphan Cleanup & Asset Lifecycle', () => {
 
       const result = await deleteMessage('chat-1', 'msg-1', 'user-1')
 
+      expect(prismaMessageDeleteMock).toHaveBeenCalledWith({
+        where: { id: 'msg-1' }
+      })
       expect(cloudinaryDestroyMock).toHaveBeenCalledTimes(2)
       expect(cloudinaryDestroyMock).toHaveBeenCalledWith('cloud_msg_att_1', {
         resource_type: 'image'
       })
       expect(cloudinaryDestroyMock).toHaveBeenCalledWith('cloud_msg_att_2', {
-        resource_type: 'raw'
+        resource_type: 'image'
       })
-      expect(prismaMessageDeleteMock).toHaveBeenCalledWith({
-        where: { id: 'msg-1' }
-      })
+      expect(prismaMessageDeleteMock.mock.invocationCallOrder[0]).toBeLessThan(
+        cloudinaryDestroyMock.mock.invocationCallOrder[0]
+      )
       expect(result).toBeDefined()
     })
 
@@ -269,7 +287,7 @@ describe('Cloudinary Orphan Cleanup & Asset Lifecycle', () => {
   })
 
   describe('Chat Deletion Orphan Cleanup', () => {
-    it('should find all chat attachments and delete Cloudinary assets before deleting chat session', async () => {
+    it('should delete chat session in database before cleaning up Cloudinary assets', async () => {
       prismaChatSessionFindFirstMock.mockResolvedValueOnce({
         id: 'chat-999',
         userId: 'user-1'
@@ -288,16 +306,19 @@ describe('Cloudinary Orphan Cleanup & Asset Lifecycle', () => {
         where: { message: { sessionId: 'chat-999' } },
         select: { cloudinaryPublicId: true, fileType: true }
       })
+      expect(prismaChatSessionDeleteMock).toHaveBeenCalledWith({
+        where: { id: 'chat-999' }
+      })
       expect(cloudinaryDestroyMock).toHaveBeenCalledTimes(2)
       expect(cloudinaryDestroyMock).toHaveBeenCalledWith('chat_att_1', {
         resource_type: 'image'
       })
       expect(cloudinaryDestroyMock).toHaveBeenCalledWith('chat_att_2', {
-        resource_type: 'raw'
+        resource_type: 'image'
       })
-      expect(prismaChatSessionDeleteMock).toHaveBeenCalledWith({
-        where: { id: 'chat-999' }
-      })
+      expect(prismaChatSessionDeleteMock.mock.invocationCallOrder[0]).toBeLessThan(
+        cloudinaryDestroyMock.mock.invocationCallOrder[0]
+      )
       expect(result).toBeDefined()
     })
   })

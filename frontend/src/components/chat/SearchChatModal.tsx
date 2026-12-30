@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react'
 import type { ChatSession } from '../../services/chatService'
+import { formatRelativeChatTime } from '../../utils/chatDateGroups'
 
 interface SearchChatModalProps {
   isOpen: boolean
@@ -7,20 +8,6 @@ interface SearchChatModalProps {
   chats: ChatSession[]
   currentChatId: string | null
   onSelectChat: (chatId: string) => void
-}
-
-function formatRelativeTime(dateStr?: string): string {
-  if (!dateStr) return 'Cuộc trò chuyện'
-  try {
-    const diffMs = Date.now() - new Date(dateStr).getTime()
-    const days = Math.floor(diffMs / (1000 * 60 * 60 * 24))
-    if (days > 0) return `${days} ngày trước`
-    const hours = Math.floor(diffMs / (1000 * 60 * 60))
-    if (hours > 0) return `${hours} giờ trước`
-    return 'Hôm nay'
-  } catch {
-    return 'Cuộc trò chuyện'
-  }
 }
 
 function HighlightMatch({ text, query }: { text: string; query: string }) {
@@ -341,7 +328,8 @@ export const SearchChatModal: React.FC<SearchChatModalProps> = ({
               {displayedChats.map((chat, index) => {
                 const isKeyboardSelected = isKeyboardNav && selectedIndex === index
                 const isCurrent = currentChatId === chat.id
-                const relativeTime = formatRelativeTime(chat.createdAt)
+                const relativeTime =
+                  formatRelativeChatTime(chat.updatedAt || chat.createdAt) || 'Cuộc trò chuyện'
 
                 return (
                   <button

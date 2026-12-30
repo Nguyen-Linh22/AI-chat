@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { Request, Response } from 'express'
 import { streamChatResponse } from '../../src/controllers/stream.controller.js'
+import { ProviderUnavailableError } from '../../src/ai/providers/ollama.provider.js'
 
 const {
   createMessageMock,
@@ -66,7 +67,7 @@ vi.mock('../../src/ai/context/chat.context.js', () => ({
 }))
 
 vi.mock('../../src/ai/prompts/chat.prompt.js', () => ({
-  buildChatPrompt: buildChatPromptMock,
+  buildChatRequest: buildChatPromptMock,
   MAX_AI_CONTEXT_CHARS: 30_000
 }))
 
@@ -132,7 +133,12 @@ describe('Stream Controller', () => {
       }
     ])
 
-    buildChatContextMock.mockReturnValue('Previous context')
+    buildChatContextMock.mockReturnValue([
+      {
+        role: 'user',
+        content: 'Previous message'
+      }
+    ])
 
     getAttachmentContextMock.mockResolvedValue('')
 
@@ -220,7 +226,12 @@ describe('Stream Controller', () => {
 
     expect(buildChatPromptMock).toHaveBeenCalledWith(
       'AI Chat có hỗ trợ nhiều cuộc trò chuyện không?',
-      'Previous context',
+      [
+      {
+        role: 'user',
+        content: 'Previous message'
+      }
+    ],
       '',
       '[Chunk 0]\nAI Chat hỗ trợ đăng nhập bằng email và mật khẩu.\n\n' +
         '[Chunk 1]\nNgười dùng có thể tạo nhiều cuộc trò chuyện.'
@@ -265,7 +276,12 @@ describe('Stream Controller', () => {
 
     expect(buildChatPromptMock).toHaveBeenCalledWith(
       'Xin chào',
-      'Previous context',
+      [
+      {
+        role: 'user',
+        content: 'Previous message'
+      }
+    ],
       '',
       ''
     )
@@ -311,7 +327,12 @@ describe('Stream Controller', () => {
     expect(buildContextMock).not.toHaveBeenCalled()
     expect(buildChatPromptMock).toHaveBeenCalledWith(
       'Python là gì?',
-      'Previous context',
+      [
+      {
+        role: 'user',
+        content: 'Previous message'
+      }
+    ],
       '',
       ''
     )
@@ -360,7 +381,12 @@ describe('Stream Controller', () => {
     expect(buildContextMock).toHaveBeenCalledWith([mixedResults[0]])
     expect(buildChatPromptMock).toHaveBeenCalledWith(
       'Gói Pro có bao nhiêu token mỗi tháng?',
-      'Previous context',
+      [
+      {
+        role: 'user',
+        content: 'Previous message'
+      }
+    ],
       '',
       '[Chunk 0]\nGói Pro có 2.000.000 token.'
     )
@@ -404,7 +430,12 @@ describe('Stream Controller', () => {
 
     expect(buildChatPromptMock).toHaveBeenCalledWith(
       'Thông tin về AI Chat là gì?',
-      'Previous context',
+      [
+      {
+        role: 'user',
+        content: 'Previous message'
+      }
+    ],
       '',
       ''
     )
@@ -469,7 +500,12 @@ describe('Stream Controller', () => {
 
     expect(buildChatPromptMock).toHaveBeenCalledWith(
       'AI Chat có hỗ trợ nhiều cuộc trò chuyện không?',
-      'Previous context',
+      [
+      {
+        role: 'user',
+        content: 'Previous message'
+      }
+    ],
       'Nội dung file: Hướng dẫn sử dụng AI Chat.',
       '[Chunk 0]\nAI Chat hỗ trợ nhiều cuộc trò chuyện.'
     )
@@ -815,5 +851,113 @@ describe('Stream Controller', () => {
     )
 
     expect(resEndMock).toHaveBeenCalled()
+  })
+
+  it('returns 400 for unavailable model without creating orphan user message', async () => {
+    getModelByIdMock.mockReturnValueOnce({
+      id: 'openai-gpt-5-mini',
+      name: 'GPT-5 Mini',
+      provider: 'openai',
+      model: 'gpt-5-mini',
+      available: false,
+      disabledReason: 'Chưa cấu hình OpenAI API key'
+    })
+
+    const req = {
+      params: { id: 'chat-id' },
+      body: { content: 'Hello', modelId: 'openai-gpt-5-mini' },
+      userId: 'user-id',
+      file: undefined
+    } as unknown as Request
+
+    const res = {
+      on: resOnMock,
+      setHeader: resSetHeaderMock,
+      flushHeaders: resFlushHeadersMock,
+      write: resWriteMock,
+      end: resEndMock,
+      status: resStatusMock,
+      json: resJsonMock,
+      writableEnded: false,
+      headersSent: false
+    } as unknown as Response
+
+    await streamChatResponse(req, res)
+
+    expect(resStatusMock).toHaveBeenCalledWith(400)
+    expect(createMessageMock).not.toHaveBeenCalled()
+    expect(createAIProviderMock).not.toHaveBeenCalled()
+  })
+
+  it('returns 413 before creating user message when prompt exceeds MAX_AI_CONTEXT_CHARS', async () => {
+    buildChatPromptMock.mockReturnValueOnce('x'.repeat(30_001))
+
+    const req = {
+      params: { id: 'chat-id' },
+      body: { content: 'Hello', modelId: 'ollama-qwen3-1.7b' },
+      userId: 'user-id',
+      file: undefined
+    } as unknown as Request
+
+    const res = {
+      on: resOnMock,
+      setHeader: resSetHeaderMock,
+      flushHeaders: resFlushHeadersMock,
+      write: resWriteMock,
+      end: resEndMock,
+      status: resStatusMock,
+      json: resJsonMock,
+      writableEnded: false,
+      headersSent: false
+    } as unknown as Response
+
+    await streamChatResponse(req, res)
+
+    expect(resStatusMock).toHaveBeenCalledWith(413)
+    expect(createMessageMock).not.toHaveBeenCalled()
+    expect(createAIProviderMock).not.toHaveBeenCalled()
+  })
+
+  it('forwards ProviderUnavailableError message in SSE error event (e.g. Ollama ECONNREFUSED)', async () => {
+    const unavailableMsg =
+      'Không thể kết nối tới Ollama (http://localhost:11434). Hãy khởi động Ollama hoặc chuyển sang mô hình AI khác.'
+
+    createAIProviderMock.mockReturnValueOnce({
+      generateResponseStream: async function* () {
+        throw new ProviderUnavailableError(unavailableMsg)
+      }
+    })
+
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    const req = {
+      params: { id: 'chat-id' },
+      body: { content: 'Hello', modelId: 'ollama-qwen3-1.7b' },
+      userId: 'user-id',
+      file: undefined
+    } as unknown as Request
+
+    const res = {
+      on: resOnMock,
+      setHeader: resSetHeaderMock,
+      flushHeaders: resFlushHeadersMock,
+      write: resWriteMock,
+      end: resEndMock,
+      status: resStatusMock,
+      json: resJsonMock,
+      writableEnded: false,
+      headersSent: true
+    } as unknown as Response
+
+    await streamChatResponse(req, res)
+
+    expect(resWriteMock).toHaveBeenCalledWith(
+      `data: ${JSON.stringify({
+        type: 'error',
+        message: unavailableMsg
+      })}\n\n`
+    )
+    expect(resEndMock).toHaveBeenCalled()
+    errorSpy.mockRestore()
   })
 })

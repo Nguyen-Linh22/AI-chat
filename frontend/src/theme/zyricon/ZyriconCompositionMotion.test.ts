@@ -92,23 +92,74 @@ describe('Zyricon Refinement — Planet Composition & Motion Polish', () => {
     expect(saturn.group.scale.x).toBeCloseTo(0.55);
   });
 
-  it('Requirement C: Planet self-rotation speeds are increased by ~18% with natural differentiation', () => {
+  it('Requirement C: Planet self-rotation and floating amplitudes are lively with natural differentiation', () => {
     const jupiter = factory.createJupiter();
     const saturn = factory.createSaturn();
     const mars = factory.createMars();
 
-    // Jupiter: ~0.026 rad/s (from 0.022, +18.2%)
-    expect(jupiter.rotationSpeedRadPerSec).toBeCloseTo(0.026, 4);
-
-    // Saturn: ~0.0212 rad/s (from 0.018, +17.8%)
-    expect(saturn.rotationSpeedRadPerSec).toBeCloseTo(0.0212, 4);
-
-    // Mars: ~0.0177 rad/s (from 0.015, +18.0%)
-    expect(mars.rotationSpeedRadPerSec).toBeCloseTo(0.0177, 4);
+    expect(jupiter.rotationSpeedRadPerSec).toBeCloseTo(0.095, 4);
+    expect(saturn.rotationSpeedRadPerSec).toBeCloseTo(0.072, 4);
+    expect(mars.rotationSpeedRadPerSec).toBeCloseTo(0.058, 4);
 
     // Differentiation: Jupiter > Saturn > Mars
     expect(jupiter.rotationSpeedRadPerSec).toBeGreaterThan(saturn.rotationSpeedRadPerSec);
     expect(saturn.rotationSpeedRadPerSec).toBeGreaterThan(mars.rotationSpeedRadPerSec);
+
+    // Enhanced floating buoyancy amplitudes
+    expect(jupiter.floatingAmplitude).toBeGreaterThanOrEqual(1.5);
+    expect(saturn.floatingAmplitude).toBeGreaterThanOrEqual(1.8);
+    expect(mars.floatingAmplitude).toBeGreaterThanOrEqual(1.4);
+  });
+
+  it('Parts planets smoothly to the left and right edges when a chat is active, then restores on empty chat', () => {
+    const jupiter = factory.createJupiter();
+    const saturn = factory.createSaturn();
+    const mars = factory.createMars();
+
+    controller.registerPlanets([jupiter, saturn, mars]);
+    controller.setViewportMode(false); // Desktop
+
+    // Activate chat and advance ~2.5s so exponential damping settles
+    controller.setChatActive(true);
+    for (let i = 0; i < 60; i++) {
+      controller.update(0.05, i * 0.05);
+    }
+
+    // Jupiter parted further right (> 54); Mars & Saturn parted further left (< -52 / < -50)
+    expect(jupiter.group.position.x).toBeGreaterThan(54);
+    expect(mars.group.position.x).toBeLessThan(-52);
+    expect(saturn.group.position.x).toBeLessThan(-50);
+
+    // Return to welcome screen (no chat)
+    controller.setChatActive(false);
+    for (let i = 0; i < 60; i++) {
+      controller.update(0.05, (60 + i) * 0.05);
+    }
+
+    expect(Math.abs(jupiter.group.position.x - 28)).toBeLessThan(3);
+    expect(Math.abs(mars.group.position.x - -28)).toBeLessThan(3);
+    expect(Math.abs(saturn.group.position.x - -22)).toBeLessThan(3);
+  });
+
+  it('Snaps planets cleanly to parted left/right positions under prefers-reduced-motion when chat is active', () => {
+    const reducedController = new CosmicMotionController(camera, true);
+    const jupiter = factory.createJupiter();
+    const saturn = factory.createSaturn();
+    const mars = factory.createMars();
+
+    reducedController.registerPlanets([jupiter, saturn, mars]);
+    reducedController.setViewportMode(false);
+
+    reducedController.setChatActive(true);
+    expect(jupiter.group.position.x).toBe(58);
+    expect(mars.group.position.x).toBe(-56);
+    expect(saturn.group.position.x).toBe(-54);
+
+    // No drift on update
+    reducedController.update(0.5, 5.0);
+    expect(jupiter.group.position.x).toBe(58);
+    expect(mars.group.position.x).toBe(-56);
+    expect(saturn.group.position.x).toBe(-54);
   });
 
   it('Requirement D: Starfield twinkle speeds are +20% faster within range [0.6, 3.0] rad/s', () => {

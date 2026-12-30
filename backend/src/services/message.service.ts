@@ -1,6 +1,18 @@
 import { prisma } from '../lib/prisma.js'
 import { cleanupCloudinaryAttachments } from './cloudinary.service.js'
 
+export const DEFAULT_CHAT_TITLE = 'Đoạn chat mới'
+export const MAX_CHAT_TITLE_LENGTH = 50
+
+export const buildAutoChatTitle = (content: string): string => {
+  const normalized = content.replace(/\s+/g, ' ').trim()
+  if (!normalized) return ''
+  if (normalized.length <= MAX_CHAT_TITLE_LENGTH) {
+    return normalized
+  }
+  return `${normalized.slice(0, MAX_CHAT_TITLE_LENGTH - 3).trimEnd()}...`
+}
+
 export const createMessage = async (
   chatId: string,
   userId: string,
@@ -22,6 +34,17 @@ export const createMessage = async (
       sessionId: chatId,
       role: 'user',
       content
+    }
+  })
+
+  const autoTitle =
+    chat.title === DEFAULT_CHAT_TITLE ? buildAutoChatTitle(content) : ''
+
+  await prisma.chatSession.update({
+    where: { id: chatId },
+    data: {
+      updatedAt: new Date(),
+      ...(autoTitle ? { title: autoTitle } : {})
     }
   })
 
@@ -185,15 +208,15 @@ export const deleteMessage = async (
     return null
   }
 
-  if (message.attachments && message.attachments.length > 0) {
-    await cleanupCloudinaryAttachments(message.attachments)
-  }
-
   await prisma.message.delete({
     where: {
       id: messageId
     }
   })
+
+  if (message.attachments && message.attachments.length > 0) {
+    await cleanupCloudinaryAttachments(message.attachments)
+  }
 
   return {
     ...message,
@@ -230,6 +253,11 @@ export const createAssistantMessage = async (
     }
   })
 
+  await prisma.chatSession.update({
+    where: { id: chatId },
+    data: { updatedAt: new Date() }
+  })
+
   return message
 }
 
@@ -263,6 +291,11 @@ export const updateAssistantMessage = async (
         content
       }
     })
+
+  await prisma.chatSession.update({
+    where: { id: chatId },
+    data: { updatedAt: new Date() }
+  })
 
   return updatedMessage
 }

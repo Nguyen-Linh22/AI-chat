@@ -20,7 +20,7 @@ export const Sidebar = React.forwardRef<HTMLElement, SidebarProps>(
           aria-label="Thanh bên cuộc trò chuyện"
           ref={ref}
           data-collapsed={isCollapsed ? 'true' : 'false'}
-          className={`sidebar-motion fixed inset-y-0 left-0 z-50 flex h-full shrink-0 flex-col overflow-hidden border-r border-slate-200 dark:border-white/[0.06] bg-workspace-sidebar md:static md:translate-x-0 before:pointer-events-none before:absolute before:inset-0 before:z-0 before:opacity-0 dark:before:opacity-100 before:bg-gradient-to-b before:from-amber-500/[0.04] dark:before:from-indigo-500/[0.04] before:via-transparent before:to-transparent before:rounded-[inherit] ${
+          className={`sidebar-motion fixed inset-y-0 left-0 z-50 flex h-full shrink-0 flex-col overflow-hidden md:overflow-visible border-r border-slate-200 dark:border-white/[0.06] bg-workspace-sidebar md:relative md:translate-x-0 before:pointer-events-none before:absolute before:inset-0 before:z-0 before:opacity-0 dark:before:opacity-100 before:bg-gradient-to-b before:from-amber-500/[0.04] dark:before:from-indigo-500/[0.04] before:via-transparent before:to-transparent before:rounded-[inherit] ${
             isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full md:translate-x-0 md:shadow-none'
           } ${
             isCollapsed
@@ -47,7 +47,7 @@ export const SidebarHeader = React.forwardRef<HTMLDivElement, SidebarHeaderProps
     return (
       <div
         ref={ref}
-        className={`relative shrink-0 flex items-center justify-between mb-3 pb-1 px-1 after:absolute after:bottom-0 after:left-2 after:right-2 after:h-px after:bg-gradient-to-r after:from-transparent after:via-amber-500/25 dark:after:via-indigo-500/25 after:to-transparent ${className}`}
+        className={`relative shrink-0 flex items-center justify-between mb-3 pb-1 px-1 overflow-x-hidden after:absolute after:bottom-0 after:left-2 after:right-2 after:h-px after:bg-gradient-to-r after:from-transparent after:via-amber-500/25 dark:after:via-indigo-500/25 after:to-transparent ${className}`}
         {...props}
       >
         {children}
@@ -206,7 +206,7 @@ export const SidebarFooter = React.forwardRef<HTMLDivElement, SidebarFooterProps
     return (
       <div
         ref={ref}
-        className={`relative z-10 shrink-0 border-t border-transparent pt-3 mt-2 before:absolute before:top-0 before:left-2 before:right-2 before:h-px before:bg-gradient-to-r before:from-transparent before:via-slate-300 before:to-transparent dark:before:via-white/[0.08] ${className}`}
+        className={`relative z-10 shrink-0 overflow-x-hidden border-t border-transparent pt-3 mt-2 before:absolute before:top-0 before:left-2 before:right-2 before:h-px before:bg-gradient-to-r before:from-transparent before:via-slate-300 before:to-transparent dark:before:via-white/[0.08] ${className}`}
         {...props}
       >
         {children}

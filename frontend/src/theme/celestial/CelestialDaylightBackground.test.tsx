@@ -7,7 +7,11 @@ import { CelestialDaylightBackground } from './CelestialDaylightBackground';
 import { SkyAtmosphere } from './SkyAtmosphere';
 import { CinematicSun } from './CinematicSun';
 import { CloudCanopy } from './CloudCanopy';
-import { CELESTIAL_ASSETS, CELESTIAL_CLOUD_LAYERS } from './celestial.config';
+import {
+  CELESTIAL_ASSETS,
+  CELESTIAL_CLOUD_LAYERS,
+  CELESTIAL_FLUFFY_CLOUDS,
+} from './celestial.config';
 
 describe('CelestialDaylightBackground Component Suite', () => {
   beforeEach(() => {
@@ -124,6 +128,22 @@ describe('CelestialDaylightBackground Component Suite', () => {
       const { container } = render(<CloudCanopy />);
       const cloudImages = container.querySelectorAll('.celestial-cloud-image');
       expect(cloudImages.length).toBe(6);
+    });
+
+    it('renders sculpted fluffy cumulus clouds with gentle drift and bobbing animations', () => {
+      render(<CloudCanopy />);
+      const fluffyLayer = screen.getByTestId('celestial-fluffy-layer');
+      expect(fluffyLayer).toBeInTheDocument();
+      expect(fluffyLayer).toHaveAttribute('aria-hidden', 'true');
+
+      for (const cloud of CELESTIAL_FLUFFY_CLOUDS) {
+        const track = screen.getByTestId(`celestial-fluffy-cloud-${cloud.id}`);
+        expect(track).toHaveClass('celestial-fluffy-track');
+        expect(track.style.animationDuration).toBe(`${cloud.driftDuration}s`);
+        expect(track.style.animationDelay).toBe(`${cloud.driftDelay}s`);
+        expect(track.querySelector('.celestial-fluffy-bob')).toBeInTheDocument();
+        expect(track.querySelector('svg.celestial-fluffy-svg')).toBeInTheDocument();
+      }
     });
   });
 

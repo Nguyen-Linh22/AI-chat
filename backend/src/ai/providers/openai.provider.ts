@@ -1,5 +1,24 @@
 import OpenAI from 'openai'
-import type { AIProvider } from './ai.provider.js'
+import {
+  normalizeAIInput,
+  type AIProvider,
+  type AIRequestInput
+} from './ai.provider.js'
+
+const buildOpenAIParams = (input: AIRequestInput) => {
+  if (typeof input === 'string') {
+    return { input }
+  }
+
+  const { systemInstruction, messages } = normalizeAIInput(input)
+  return {
+    ...(systemInstruction ? { instructions: systemInstruction } : {}),
+    input: messages.map((message) => ({
+      role: message.role,
+      content: message.content
+    }))
+  }
+}
 
 export class OpenAIProvider implements AIProvider {
   private client: OpenAI
@@ -11,14 +30,14 @@ export class OpenAIProvider implements AIProvider {
   }
 
   async generateResponse(
-    prompt: string,
+    input: AIRequestInput,
     model: string,
     signal?: AbortSignal
   ): Promise<string> {
     const response = await this.client.responses.create(
       {
         model,
-        input: prompt
+        ...buildOpenAIParams(input)
       },
       { signal }
     )
@@ -27,14 +46,14 @@ export class OpenAIProvider implements AIProvider {
   }
 
   async *generateResponseStream(
-    prompt: string,
+    input: AIRequestInput,
     model: string,
     signal?: AbortSignal
   ): AsyncGenerator<string> {
     const stream = await this.client.responses.create(
       {
         model,
-        input: prompt,
+        ...buildOpenAIParams(input),
         stream: true
       },
       { signal }

@@ -1304,4 +1304,79 @@ describe('Sidebar', () => {
       expect(svg).toHaveAttribute('aria-hidden', 'true')
     })
   })
+
+  describe('Prompt #417 Sidebar Motion & Keyboard Navigation', () => {
+    it('renders floating edge toggle button and sliding active pill', () => {
+      const { container } = render(<Sidebar isCollapsed={false} />)
+
+      const edgeToggle = container.querySelector('.sidebar-edge-toggle')
+      expect(edgeToggle).toBeInTheDocument()
+      expect(edgeToggle).toHaveAttribute('aria-expanded', 'true')
+      expect(edgeToggle).toHaveAttribute('aria-controls', 'app-sidebar')
+
+      const pill = screen.getByTestId('sidebar-active-pill')
+      expect(pill).toBeInTheDocument()
+      expect(pill).toHaveAttribute('aria-hidden', 'true')
+    })
+
+    it('moves focus between chat items with ArrowDown and ArrowUp keys', () => {
+      render(<Sidebar />)
+
+      const firstChatBtn = screen.getByRole('button', {
+        name: /^Cuộc trò chuyện thứ nhất/i,
+      })
+      const secondChatBtn = screen.getByRole('button', {
+        name: /^Cuộc trò chuyện thứ hai/i,
+      })
+
+      firstChatBtn.focus()
+      expect(document.activeElement).toBe(firstChatBtn)
+
+      fireEvent.keyDown(firstChatBtn, { key: 'ArrowDown' })
+      expect(document.activeElement).toBe(secondChatBtn)
+
+      fireEvent.keyDown(secondChatBtn, { key: 'ArrowUp' })
+      expect(document.activeElement).toBe(firstChatBtn)
+    })
+
+    it('syncs sliding pill CSS coordinates to the active chat item', () => {
+      const originalGetBcr = HTMLElement.prototype.getBoundingClientRect
+      HTMLElement.prototype.getBoundingClientRect = function () {
+        if (this.classList.contains('sidebar-active-item')) {
+          return {
+            x: 0,
+            y: 48,
+            top: 48,
+            left: 0,
+            right: 210,
+            bottom: 88,
+            width: 210,
+            height: 40,
+            toJSON: () => {},
+          } as DOMRect
+        }
+        return {
+          x: 0,
+          y: 0,
+          top: 0,
+          left: 0,
+          right: 210,
+          bottom: 200,
+          width: 210,
+          height: 200,
+          toJSON: () => {},
+        } as DOMRect
+      }
+
+      try {
+        render(<Sidebar />)
+        const pill = screen.getByTestId('sidebar-active-pill')
+        expect(pill.style.getPropertyValue('--pill-y')).toBe('48px')
+        expect(pill.style.getPropertyValue('--pill-h')).toBe('40px')
+        expect(pill.style.getPropertyValue('--pill-o')).toBe('1')
+      } finally {
+        HTMLElement.prototype.getBoundingClientRect = originalGetBcr
+      }
+    })
+  })
 })

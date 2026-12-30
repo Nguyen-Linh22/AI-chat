@@ -1,6 +1,6 @@
 import { prisma } from '../lib/prisma.js'
 
-export const MAX_ATTACHMENT_CONTEXT_CHARS = 50_000
+export const MAX_ATTACHMENT_CONTEXT_CHARS = 20_000
 
 export const getAttachmentContext = async (
   messageId: string,

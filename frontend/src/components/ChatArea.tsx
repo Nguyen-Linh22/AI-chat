@@ -3,7 +3,8 @@ import { flushSync } from 'react-dom'
 import { useParams } from 'react-router-dom'
 import {
   getMessages,
-  regenerateMessage
+  regenerateMessage,
+  deleteMessage
 } from '../services/messageService'
 import { useAuthStore } from '../stores/authStore'
 import { useAIStore } from '../stores/aiStore'
@@ -42,11 +43,18 @@ function ChatArea({
   const user = useAuthStore((state) => state.user)
   const userName =
     (user as { name?: string } | null)?.name ||
-    (user?.email ? user.email.split('@')[0] : 'Test User 2')
+    (user?.email ? user.email.split('@')[0] : 'bạn')
 
   const chats = useChatStore((state) => state.chats)
   const currentChatId = useChatStore((state) => state.currentChatId)
   const currentChat = chats?.find((c) => c.id === currentChatId)
+
+  const [prevChatId, setPrevChatId] = useState(currentChatId)
+  if (prevChatId !== currentChatId) {
+    setPrevChatId(currentChatId)
+    setShowScrollToBottom(false)
+    setHasNewMessagesWhileScrolled(false)
+  }
 
   const setCurrentChatId = useChatStore((state) => state.setCurrentChatId)
   const selectedModelId = useAIStore((state) => state.selectedModelId)
@@ -54,6 +62,7 @@ function ChatArea({
   const streamingMessageId = useMessageStore((state) => state.streamingMessageId)
   const abortCurrentStream = useMessageStore((state) => state.abortCurrentStream)
   const updateMessage = useMessageStore((state) => state.updateMessage)
+  const removeMessage = useMessageStore((state) => state.removeMessage)
   const setStreamingMessageId = useMessageStore((state) => state.setStreamingMessageId)
   const setAbortCurrentStream = useMessageStore((state) => state.setAbortCurrentStream)
   const setCachedMessages = useMessageStore((state) => state.setCachedMessages)
@@ -161,6 +170,10 @@ function ChatArea({
       )
 
       await waitDrained()
+
+      useChatStore.getState?.()?.touchChat?.(currentChatId, {
+        updatedAt: new Date().toISOString()
+      })
     } catch (error) {
       // 5.C: Run identity guard - ignore obsolete runs
       if (regenerateRunIdRef.current !== runId) {
@@ -183,11 +196,16 @@ function ChatArea({
         resetQueue()
         updateMessage(messageId, snapshot.content)
         console.error('Không thể regenerate message:', error)
-        setMessageError('Không thể tạo lại tin nhắn. Vui lòng thử lại.')
+        setMessageError(
+          error instanceof Error && error.name === 'StreamServerError'
+            ? error.message
+            : 'Không thể tạo lại tin nhắn. Vui lòng thử lại.'
+        )
       }
     } finally {
       if (regenerateRunIdRef.current === runId) {
         isStoppingRef.current = false
+        resetQueue()
         const activeStreamingId = typeof useMessageStore.getState === 'function'
           ? useMessageStore.getState().streamingMessageId
           : null
@@ -197,6 +215,19 @@ function ChatArea({
         }
         abortControllerRef.current = null
       }
+    }
+  }
+
+  const handleDeleteMessage = async (messageId: string) => {
+    if (!currentChatId || streamingMessageId) {
+      return
+    }
+    try {
+      await deleteMessage(currentChatId, messageId)
+      removeMessage?.(messageId)
+    } catch (error) {
+      console.error('Không thể xóa tin nhắn:', error)
+      setMessageError('Không thể xóa tin nhắn. Vui lòng thử lại.')
     }
   }
 
@@ -311,7 +342,7 @@ function ChatArea({
         typeof window.matchMedia === 'function' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-      if (smooth && !prefersReducedMotion) {
+      if (smooth && !prefersReducedMotion && typeof container.scrollTo === 'function') {
         container.scrollTo({
           top: container.scrollHeight,
           behavior: 'smooth'
@@ -341,15 +372,26 @@ function ChatArea({
       clearMessages()
       setMessageError(null)
       setLoadingMessages(false)
-      setHasNewMessagesWhileScrolled(false)
       prevMessagesLengthRef.current = 0
       return
     }
 
     let isCancelled = false
     isAtBottomRef.current = true
-    setShowScrollToBottom(false)
-    setHasNewMessagesWhileScrolled(false)
+
+    // Không gọi switchChat() nếu chat mới tạo đang chủ động streaming trên chính tab này
+    const storeState =
+      typeof useMessageStore.getState === 'function'
+        ? useMessageStore.getState()
+        : null
+    if (
+      storeState &&
+      storeState.activeChatId === currentChatId &&
+      Boolean(storeState.streamingMessageId)
+    ) {
+      prevMessagesLengthRef.current = storeState.messages?.length ?? 0
+      return
+    }
 
     const isCached = switchChat(currentChatId)
 
@@ -434,11 +476,24 @@ function ChatArea({
 
     if (lastMsg && lastMsg.role === 'user') {
       isAtBottomRef.current = true
-      setShowScrollToBottom(false)
-      setHasNewMessagesWhileScrolled(false)
-      scrollToBottom(true)
       prevMessagesLengthRef.current = messages.length
-      return
+      const container = scrollContainerRef.current
+      if (container) {
+        const prefersReducedMotion =
+          typeof window !== 'undefined' &&
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        if (!prefersReducedMotion && typeof container.scrollTo === 'function') {
+          container.scrollTo({ top: container.scrollHeight, behavior: 'smooth' })
+        } else {
+          container.scrollTop = container.scrollHeight
+        }
+      }
+      const frameId = requestAnimationFrame(() => {
+        setShowScrollToBottom(false)
+        setHasNewMessagesWhileScrolled(false)
+      })
+      return () => cancelAnimationFrame(frameId)
     }
 
     const isNewMessageAdded = messages.length > prevMessagesLengthRef.current
@@ -446,8 +501,11 @@ function ChatArea({
 
     if (!isAtBottomRef.current) {
       if (isNewMessageAdded || streamingMessageId) {
-        setHasNewMessagesWhileScrolled(true)
-        setShowScrollToBottom(true)
+        const frameId = requestAnimationFrame(() => {
+          setHasNewMessagesWhileScrolled(true)
+          setShowScrollToBottom(true)
+        })
+        return () => cancelAnimationFrame(frameId)
       }
       return
     }
@@ -468,10 +526,14 @@ function ChatArea({
         typeof window.matchMedia === 'function' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-      container.scrollTo({
-        top: container.scrollHeight,
-        behavior: prefersReducedMotion ? 'auto' : 'smooth'
-      })
+      if (typeof container.scrollTo === 'function') {
+        container.scrollTo({
+          top: container.scrollHeight,
+          behavior: prefersReducedMotion ? 'auto' : 'smooth'
+        })
+      } else {
+        container.scrollTop = container.scrollHeight
+      }
     }
   }, [messages, streamingMessageId, scrollToBottom])
 
@@ -523,29 +585,19 @@ function ChatArea({
             {streamingMessageId ? 'AI đang trả lời' : ''}
           </div>
 
-          {/* Workspace Status Badge */}
-          <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/40 dark:bg-white/[0.06] zyricon:bg-[#140E20]/70 border border-amber-200/70 dark:border-indigo-400/20 zyricon:border-[#694788]/35 text-[11px] font-semibold text-slate-700 dark:text-slate-200 zyricon:text-[#F7F3F6] shrink-0 select-none backdrop-blur-xs shadow-[0_0_12px_rgba(245,158,11,0.08)] dark:shadow-[0_0_12px_rgba(110,142,251,0.08)] zyricon:shadow-[0_0_12px_rgba(105,71,136,0.2)]">
-            <span className="h-2 w-2 rounded-full bg-gradient-to-r from-[#F59E0B] to-[#EA580C] dark:from-[#6e8efb] dark:to-[#a777e3] zyricon:from-[#694788] zyricon:to-[#C27595] shadow-[0_0_8px_rgba(245,158,11,0.65)] dark:shadow-[0_0_8px_rgba(167,119,227,0.7)] zyricon:shadow-[0_0_8px_rgba(194,117,149,0.8)]" aria-hidden="true" />
-            <span>AI Workspace</span>
-          </div>
-
-          <span className="hidden sm:inline shrink-0 text-amber-400/70 dark:text-indigo-400/50 zyricon:text-[#8F7686] font-light select-none text-sm" aria-hidden="true">›</span>
-
           {/* Workspace Breadcrumbs Hierarchy */}
           <div
-            className="flex items-center gap-1.5 min-w-0 text-xs sm:text-sm"
-            title={currentChat ? `AI Chat / ${currentChat.title}` : 'AI Chat'}
+            className="flex items-center gap-1.5 min-w-0 text-sm"
+            title={currentChat ? currentChat.title : 'Đoạn chat mới'}
           >
-            <span className="sm:hidden shrink-0 font-bold text-slate-700 dark:text-[#94A3B8] zyricon:text-[#C4A5B8] tracking-tight">AI Chat</span>
             {currentChat ? (
-              <>
-                <span className="sm:hidden shrink-0 text-slate-400 dark:text-[#64748B] zyricon:text-[#8F7686] font-normal select-none" aria-hidden="true">/</span>
-                <h1 className="truncate font-semibold text-slate-900 dark:text-[#F1F5F9] zyricon:text-[#F7F3F6]">
-                  {currentChat.title}
-                </h1>
-              </>
+              <h1 className="truncate font-semibold tracking-tight text-slate-900 dark:text-[#F1F5F9] zyricon:text-[#F7F3F6]">
+                {currentChat.title}
+              </h1>
             ) : (
-              <span className="text-slate-600 dark:text-[#94A3B8] zyricon:text-[#8F7686] text-xs font-normal">Đoạn chat mới</span>
+              <span className="font-medium text-slate-600 dark:text-[#94A3B8] zyricon:text-[#C4A5B8] text-sm">
+                Đoạn chat mới
+              </span>
             )}
           </div>
         </div>
@@ -564,7 +616,7 @@ function ChatArea({
         onScroll={handleScroll}
         className="relative z-10 flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-3 sm:py-4 scrollbar-thin"
       >
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 pb-8">
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-5 pb-10">
           {loadingMessages ? (
             /* Skeleton Loading */
             <div className="flex flex-col gap-6 py-4">
@@ -640,12 +692,18 @@ function ChatArea({
                     key={message.id}
                     role={message.role === 'user' ? 'user' : 'ai'}
                     content={message.content}
+                    createdAt={message.createdAt}
                     attachments={message.attachments}
                     isStreaming={message.id === streamingMessageId}
                     onRegenerate={
                       message.role === 'assistant' &&
                         idx === lastAssistantIdx
                         ? () => handleRegenerate(message.id)
+                        : undefined
+                    }
+                    onDelete={
+                      !streamingMessageId
+                        ? () => handleDeleteMessage(message.id)
                         : undefined
                     }
                   />

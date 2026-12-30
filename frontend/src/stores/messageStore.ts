@@ -1,6 +1,89 @@
 import { create } from 'zustand'
 import type { Message } from '../services/messageService'
 
+export const MAX_CACHED_CHATS = 20
+
+interface PaginationEntry {
+  nextCursor: string | null
+  hasMore: boolean
+}
+
+function upsertLruCache(
+  messagesCache: Record<string, Message[]>,
+  paginationCache: Record<string, PaginationEntry>,
+  scrollPositions: Record<string, number>,
+  chatId: string,
+  messages: Message[],
+  activeChatId: string | null,
+  pagination?: PaginationEntry
+): {
+  messagesCache: Record<string, Message[]>
+  paginationCache: Record<string, PaginationEntry>
+  scrollPositions: Record<string, number>
+} {
+  // Re-insert chatId at the end so JS object key order tracks LRU recency
+  const nextCache: Record<string, Message[]> = { ...messagesCache }
+  delete nextCache[chatId]
+  nextCache[chatId] = messages
+
+  const nextPagination: Record<string, PaginationEntry> = pagination
+    ? { ...paginationCache, [chatId]: pagination }
+    : { ...paginationCache }
+  let nextScroll = scrollPositions
+
+  const keys = Object.keys(nextCache)
+  if (keys.length > MAX_CACHED_CHATS) {
+    let toEvict = keys.length - MAX_CACHED_CHATS
+    for (const key of keys) {
+      if (toEvict <= 0) break
+      if (key === chatId || key === activeChatId) continue
+      delete nextCache[key]
+      delete nextPagination[key]
+      if (nextScroll === scrollPositions) {
+        nextScroll = { ...scrollPositions }
+      }
+      delete nextScroll[key]
+      toEvict--
+    }
+  }
+
+  return {
+    messagesCache: nextCache,
+    paginationCache: nextPagination,
+    scrollPositions: nextScroll,
+  }
+}
+
+function mutateCachedMessage(
+  messagesCache: Record<string, Message[]>,
+  activeChatId: string | null,
+  messageId: string,
+  updater: (msgs: Message[]) => Message[]
+): Record<string, Message[]> {
+  // Fast path: active chat avoids scanning all cached sessions on every stream tick
+  if (activeChatId && Object.prototype.hasOwnProperty.call(messagesCache, activeChatId)) {
+    const activeMsgs = messagesCache[activeChatId]
+    if (activeMsgs.some((m) => m.id === messageId)) {
+      return {
+        ...messagesCache,
+        [activeChatId]: updater(activeMsgs),
+      }
+    }
+  }
+
+  let updatedCache: Record<string, Message[]> | null = null
+  for (const [cId, msgs] of Object.entries(messagesCache)) {
+    if (cId === activeChatId) continue
+    if (msgs.some((m) => m.id === messageId)) {
+      if (!updatedCache) {
+        updatedCache = { ...messagesCache }
+      }
+      updatedCache[cId] = updater(msgs)
+    }
+  }
+  return updatedCache ?? messagesCache
+}
+
 interface MessageState {
   activeChatId: string | null
   messages: Message[]
@@ -14,9 +97,9 @@ interface MessageState {
   hasMoreOlder: boolean
   loadingOlder: boolean
   olderError: string | null
-  paginationCache: Record<string, { nextCursor: string | null; hasMore: boolean }>
+  paginationCache: Record<string, PaginationEntry>
 
-  // In-Memory RAM Cache cho từng cuộc trò chuyện (0ms latency khi chuyển tab)
+  // In-Memory RAM Cache cho từng cuộc trò chuyện (0ms latency khi chuyển tab, giới hạn LRU)
   messagesCache: Record<string, Message[]>
   // Vị trí cuộn đã lưu cho mỗi chat (Scroll Restoration)
   scrollPositions: Record<string, number>
@@ -100,20 +183,27 @@ export const useMessageStore =
       }),
 
     setCachedMessages: (chatId, messages, nextCursor = null, hasMore = false) =>
-      set((state) => ({
-        messages: (state.activeChatId === chatId || state.activeChatId === null) ? messages : state.messages,
-        activeChatId: (state.activeChatId === chatId || state.activeChatId === null) ? chatId : state.activeChatId,
-        nextCursor: (state.activeChatId === chatId || state.activeChatId === null) ? nextCursor : state.nextCursor,
-        hasMoreOlder: (state.activeChatId === chatId || state.activeChatId === null) ? hasMore : state.hasMoreOlder,
-        messagesCache: {
-          ...state.messagesCache,
-          [chatId]: messages
-        },
-        paginationCache: {
-          ...state.paginationCache,
-          [chatId]: { nextCursor, hasMore }
+      set((state) => {
+        const isTargetActive = state.activeChatId === chatId || state.activeChatId === null
+        const nextActiveChatId = isTargetActive ? chatId : state.activeChatId
+        const cacheState = upsertLruCache(
+          state.messagesCache,
+          state.paginationCache,
+          state.scrollPositions,
+          chatId,
+          messages,
+          nextActiveChatId,
+          { nextCursor, hasMore }
+        )
+
+        return {
+          messages: isTargetActive ? messages : state.messages,
+          activeChatId: nextActiveChatId,
+          nextCursor: isTargetActive ? nextCursor : state.nextCursor,
+          hasMoreOlder: isTargetActive ? hasMore : state.hasMoreOlder,
+          ...cacheState,
         }
-      })),
+      }),
 
     getCachedMessages: (chatId) => get().messagesCache[chatId],
 
@@ -131,12 +221,19 @@ export const useMessageStore =
       // Fix1-B: Abort any running stream when leaving chat
       get().abortCurrentStream?.()
 
-      const cached = get().messagesCache[chatId]
-      const cachedPagination = get().paginationCache[chatId]
+      const state = get()
+      const cached = state.messagesCache[chatId]
+      const cachedPagination = state.paginationCache[chatId]
       if (cached) {
+        // Refresh LRU recency on cache hit
+        const refreshedCache = { ...state.messagesCache }
+        delete refreshedCache[chatId]
+        refreshedCache[chatId] = cached
+
         set({
           activeChatId: chatId,
           messages: cached,
+          messagesCache: refreshedCache,
           nextCursor: cachedPagination?.nextCursor ?? null,
           hasMoreOlder: cachedPagination?.hasMore ?? false,
           loadingMessages: false,
@@ -200,7 +297,6 @@ export const useMessageStore =
             state.messages.some((m) => m.chatSessionId === chatId))
 
         const cacheExists = Object.prototype.hasOwnProperty.call(state.messagesCache, chatId)
-        // Hardening A: If chat is neither active nor in messagesCache (deleted or never loaded), do not create orphan paginationCache entry
         if (!isTargetActive && !cacheExists) {
           return state
         }
@@ -224,7 +320,6 @@ export const useMessageStore =
             state.messages.some((m) => m.chatSessionId === chatId))
 
         const cacheExists = Object.prototype.hasOwnProperty.call(state.messagesCache, chatId)
-        // If not active and not cached, chat may have been deleted or not loaded; avoid resurrecting
         if (!isActive && !cacheExists) {
           return state
         }
@@ -258,92 +353,95 @@ export const useMessageStore =
           chatId && (isForActiveChat || Object.prototype.hasOwnProperty.call(state.messagesCache, chatId))
         )
 
+        if (!shouldUpdateCache || !chatId) {
+          return {
+            messages: nextMessages,
+            messagesCache: state.messagesCache
+          }
+        }
+
+        const cacheState = upsertLruCache(
+          state.messagesCache,
+          state.paginationCache,
+          state.scrollPositions,
+          chatId,
+          [...(state.messagesCache[chatId] ?? []), message],
+          state.activeChatId
+        )
+
         return {
           messages: nextMessages,
-          messagesCache: shouldUpdateCache && chatId
-            ? {
-                ...state.messagesCache,
-                [chatId]: [...(state.messagesCache[chatId] ?? []), message]
-              }
-            : state.messagesCache
+          ...cacheState
         }
       }),
 
     removeMessage: (messageId) =>
-      set((state) => {
-        const nextMessages = state.messages.filter((m) => m.id !== messageId)
-        const updatedCache = { ...state.messagesCache }
-        for (const [cId, msgs] of Object.entries(updatedCache)) {
-          if (msgs.some((m) => m.id === messageId)) {
-            updatedCache[cId] = msgs.filter((m) => m.id !== messageId)
-          }
-        }
-        return {
-          messages: nextMessages,
-          messagesCache: updatedCache
-        }
-      }),
+      set((state) => ({
+        messages: state.messages.filter((m) => m.id !== messageId),
+        messagesCache: mutateCachedMessage(
+          state.messagesCache,
+          state.activeChatId,
+          messageId,
+          (msgs) => msgs.filter((m) => m.id !== messageId)
+        )
+      })),
 
     updateMessage: (messageId, content) =>
       set((state) => {
-        const nextMessages = state.messages.map((message) =>
-          message.id === messageId
-            ? { ...message, content }
-            : message
-        )
-        const updatedCache = { ...state.messagesCache }
-        for (const [cId, msgs] of Object.entries(updatedCache)) {
-          if (msgs.some((m) => m.id === messageId)) {
-            updatedCache[cId] = msgs.map((m) =>
-              m.id === messageId ? { ...m, content } : m
-            )
-          }
-        }
+        let changed = false
+        const nextMessages = state.messages.map((message) => {
+          if (message.id !== messageId) return message
+          changed = true
+          return { ...message, content }
+        })
+
         return {
-          messages: nextMessages,
-          messagesCache: updatedCache
+          messages: changed ? nextMessages : state.messages,
+          messagesCache: mutateCachedMessage(
+            state.messagesCache,
+            state.activeChatId,
+            messageId,
+            (msgs) =>
+              msgs.map((m) =>
+                m.id === messageId ? { ...m, content } : m
+              )
+          )
         }
       }),
 
     replaceMessageId: (oldMessageId, newMessageId) =>
-      set((state) => {
-        const nextMessages = state.messages.map((message) =>
+      set((state) => ({
+        messages: state.messages.map((message) =>
           message.id === oldMessageId
             ? { ...message, id: newMessageId }
             : message
-        )
-        const updatedCache = { ...state.messagesCache }
-        for (const [cId, msgs] of Object.entries(updatedCache)) {
-          if (msgs.some((m) => m.id === oldMessageId)) {
-            updatedCache[cId] = msgs.map((m) =>
+        ),
+        messagesCache: mutateCachedMessage(
+          state.messagesCache,
+          state.activeChatId,
+          oldMessageId,
+          (msgs) =>
+            msgs.map((m) =>
               m.id === oldMessageId ? { ...m, id: newMessageId } : m
             )
-          }
-        }
-        return {
-          messages: nextMessages,
-          messagesCache: updatedCache
-        }
-      }),
+        )
+      })),
 
     replaceMessage: (oldMessageId, newMessage) =>
-      set((state) => {
-        const nextMessages = state.messages.map((message) =>
+      set((state) => ({
+        messages: state.messages.map((message) =>
           message.id === oldMessageId ? newMessage : message
-        )
-        const updatedCache = { ...state.messagesCache }
-        for (const [cId, msgs] of Object.entries(updatedCache)) {
-          if (msgs.some((m) => m.id === oldMessageId)) {
-            updatedCache[cId] = msgs.map((m) =>
+        ),
+        messagesCache: mutateCachedMessage(
+          state.messagesCache,
+          state.activeChatId,
+          oldMessageId,
+          (msgs) =>
+            msgs.map((m) =>
               m.id === oldMessageId ? newMessage : m
             )
-          }
-        }
-        return {
-          messages: nextMessages,
-          messagesCache: updatedCache
-        }
-      }),
+        )
+      })),
 
     setStreamingMessageId: (messageId) =>
       set({
@@ -356,7 +454,6 @@ export const useMessageStore =
       }),
 
     clearMessages: () => {
-      // Fix1-B: Abort any running stream when clearing messages
       get().abortCurrentStream?.()
       set({
         activeChatId: null,
@@ -371,7 +468,6 @@ export const useMessageStore =
     },
 
     clearAll: () => {
-      // Fix1-B: Abort any running stream when clearing all state
       get().abortCurrentStream?.()
       set({
         activeChatId: null,

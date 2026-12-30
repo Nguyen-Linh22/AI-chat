@@ -39,15 +39,15 @@ model Message {
   attachments Attachment[]
   session     ChatSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
-  @@index([sessionId])
+  @@index([sessionId, createdAt, id])
 }
 
 model Attachment {
-  id            String   @id @default(uuid()) @db.Uuid
-  messageId     String   @db.Uuid
-  fileName      String   @db.VarChar(255)
-  fileUrl       String   @db.VarChar(2048)
-  fileType      String   @db.VarChar(100)
+  id                 String   @id @default(uuid()) @db.Uuid
+  messageId          String   @db.Uuid
+  fileName           String   @db.VarChar(255)
+  fileUrl            String   @db.VarChar(2048)
+  fileType           String   @db.VarChar(100)
   sizeBytes          BigInt
   extractedText      String?  @db.Text
   cloudinaryPublicId String?  @db.VarChar(255)

@@ -94,7 +94,7 @@ export const SearchChatButton: React.FC<SearchChatButtonProps> = ({
 
         <kbd
           aria-hidden="true"
-          className="ml-auto inline-flex items-center gap-0.5 text-[10px] font-mono font-medium text-slate-600 dark:text-gray-400 zyricon:text-[#C4A5B8] bg-slate-100 dark:bg-white/[0.06] zyricon:bg-[#694788]/20 px-1.5 py-0.5 rounded-md border border-slate-200 dark:border-white/10 zyricon:border-[#694788]/35 shadow-2xs group-hover:border-amber-500/40 dark:group-hover:border-indigo-500/30 zyricon:group-hover:border-[#98578D]/40 group-hover:text-amber-800 dark:group-hover:text-indigo-300 zyricon:group-hover:text-[#EBDDE9] transition-colors select-none"
+          className="ml-auto shrink-0 whitespace-nowrap inline-flex items-center gap-0.5 text-[10px] font-mono font-medium text-slate-600 dark:text-gray-400 zyricon:text-[#C4A5B8] bg-slate-100 dark:bg-white/[0.06] zyricon:bg-[#694788]/20 px-1.5 py-0.5 rounded-md border border-slate-200 dark:border-white/10 zyricon:border-[#694788]/35 shadow-2xs group-hover:border-amber-500/40 dark:group-hover:border-indigo-500/30 zyricon:group-hover:border-[#98578D]/40 group-hover:text-amber-800 dark:group-hover:text-indigo-300 zyricon:group-hover:text-[#EBDDE9] transition-colors select-none"
         >
           {shortcutHint}
         </kbd>

@@ -2,10 +2,16 @@ import { prisma } from '../../lib/prisma.js'
 import type { ChatContextMessage } from './chat.context.js'
 
 
+export interface ChatHistoryOptions {
+  excludeMessageId?: string
+  beforeCreatedAt?: Date
+}
+
 export const getChatHistory = async (
   chatId: string,
   userId: string,
-  limit = 20
+  limit = 20,
+  options?: ChatHistoryOptions
 ): Promise<ChatContextMessage[] | null> => {
   const chat = await prisma.chatSession.findFirst({
     where: {
@@ -19,16 +25,24 @@ export const getChatHistory = async (
   }
 
   const messages = await prisma.message.findMany({
-  where: {
-    sessionId: chatId
-  },
-  orderBy: {
-    createdAt: 'desc'
-  },
-  take: limit
-})
+    where: {
+      sessionId: chatId,
+      ...(options?.excludeMessageId
+        ? { id: { not: options.excludeMessageId } }
+        : {}),
+      ...(options?.beforeCreatedAt
+        ? { createdAt: { lt: options.beforeCreatedAt } }
+        : {})
+    },
+    orderBy: [
+      { createdAt: 'desc' },
+      { id: 'desc' }
+    ],
+    take: limit
+  })
 
-  return messages.map((message) => ({
+  // Truy vấn desc để lấy N tin nhắn mới nhất rồi đảo ngược về thứ tự thời gian tăng dần cho LLM
+  return messages.reverse().map((message) => ({
     role:
       message.role === 'user'
         ? 'user'

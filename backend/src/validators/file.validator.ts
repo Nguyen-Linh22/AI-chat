@@ -5,32 +5,22 @@ import { MAX_FILE_SIZE_BYTES } from '../middlewares/upload.middleware.js'
 
 const ALLOWED_MIME_TYPES = [
   'application/pdf',
-  'text/plain',
-  'image/png',
-  'image/jpeg'
+  'text/plain'
 ]
 
 const ALLOWED_EXTENSIONS = [
   '.pdf',
-  '.txt',
-  '.png',
-  '.jpg',
-  '.jpeg'
+  '.txt'
 ]
 
 const MIME_TO_EXTENSIONS: Record<string, string[]> = {
   'application/pdf': ['.pdf'],
-  'text/plain': ['.txt'],
-  'image/png': ['.png'],
-  'image/jpeg': ['.jpg', '.jpeg']
+  'text/plain': ['.txt']
 }
 
 const EXTENSION_TO_MIME: Record<string, string[]> = {
   '.pdf': ['application/pdf'],
-  '.txt': ['text/plain'],
-  '.png': ['image/png'],
-  '.jpg': ['image/jpeg'],
-  '.jpeg': ['image/jpeg']
+  '.txt': ['text/plain']
 }
 
 import { safeDeleteFile } from '../utils/file.util.js'
@@ -58,31 +48,6 @@ const verifyFileSignature = (filePath: string, mimetype: string): boolean => {
         slice[1] === 0x50 &&
         slice[2] === 0x44 &&
         slice[3] === 0x46
-      )
-    }
-
-    if (mimetype === 'image/png') {
-      // PNG bắt đầu bằng 89 50 4E 47 0D 0A 1A 0A
-      return (
-        slice.length >= 8 &&
-        slice[0] === 0x89 &&
-        slice[1] === 0x50 &&
-        slice[2] === 0x4e &&
-        slice[3] === 0x47 &&
-        slice[4] === 0x0d &&
-        slice[5] === 0x0a &&
-        slice[6] === 0x1a &&
-        slice[7] === 0x0a
-      )
-    }
-
-    if (mimetype === 'image/jpeg') {
-      // JPEG bắt đầu bằng FF D8 FF
-      return (
-        slice.length >= 3 &&
-        slice[0] === 0xff &&
-        slice[1] === 0xd8 &&
-        slice[2] === 0xff
       )
     }
 

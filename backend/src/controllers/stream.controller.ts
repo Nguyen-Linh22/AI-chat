@@ -4,8 +4,8 @@ import {
   createAssistantMessage
 } from '../services/message.service.js'
 import { getChatHistory } from '../ai/context/chat-history.service.js'
-import { buildChatContext } from '../ai/context/chat.context.js'
-import { buildChatPrompt, MAX_AI_CONTEXT_CHARS } from '../ai/prompts/chat.prompt.js'
+import { buildChatRequest, MAX_AI_CONTEXT_CHARS } from '../ai/prompts/chat.prompt.js'
+import { getAIInputLength } from '../ai/providers/ai.provider.js'
 import {
   semanticSearch,
   buildContext,
@@ -13,10 +13,10 @@ import {
 } from '../rag/rag.service.js'
 import { getModelById } from '../ai/model.registry.js'
 import { createAIProvider } from '../ai/ai.router.js'
+import { ProviderUnavailableError } from '../ai/providers/ollama.provider.js'
 import { getAttachmentContext } from '../services/attachment-context.service.js'
 import { uploadFileToCloudinary, deleteFileFromCloudinary } from '../services/cloudinary.service.js'
 import { extractFileText, isExtractableMimeType, FileExtractionError } from '../services/file-extraction.service.js'
-import fs from 'fs'
 import { prisma } from '../lib/prisma.js'
 import { safeDeleteFile } from '../utils/file.util.js'
 import { AI_TIMEOUT_MS } from '../ai/ai.config.js'
@@ -71,6 +71,84 @@ export const streamChatResponse = async (
       })
     }
 
+    if (selectedModel.available === false) {
+      return res.status(400).json({
+        message:
+          selectedModel.disabledReason ||
+          `AI model hiện không khả dụng: ${modelId}`
+      })
+    }
+
+    // Lấy lịch sử TRƯỚC khi lưu userMessage để không lặp tin nhắn hiện tại trong prompt
+    // và từ chối sớm 404/413/400 trước khi ghi DB hay upload Cloudinary
+    const history = await getChatHistory(chatId, userId)
+
+    if (!history) {
+      return res.status(404).json({
+        message: 'Không tìm thấy cuộc trò chuyện'
+      })
+    }
+
+    let extractedText: string | null = null
+    if (file && isExtractableMimeType(file.mimetype)) {
+      try {
+        extractedText = await extractFileText(file.path, file.mimetype)
+      } catch (error) {
+        console.error('STREAM: không thể trích xuất nội dung file:', error)
+        if (error instanceof FileExtractionError) {
+          return res.status(400).json({
+            message: 'Không thể xử lý nội dung file'
+          })
+        }
+        return res.status(500).json({
+          message: 'Không thể xử lý file đính kèm'
+        })
+      }
+    }
+
+    let attachmentContext =
+      file && extractedText && extractedText.trim()
+        ? [
+            `Tên file: ${file.originalname}`,
+            `Loại file: ${file.mimetype}`,
+            `Nội dung file:`,
+            extractedText
+          ].join('\n')
+        : ''
+
+    let ragContext = ''
+
+    try {
+      if (content && content.trim().length >= 3) {
+        const ragResults = await semanticSearch(content, 3)
+        const relevantResults = filterRelevantChunks(ragResults)
+
+        if (relevantResults.length > 0) {
+          ragContext = buildContext(relevantResults)
+        }
+      }
+    } catch (ragError) {
+      console.warn(
+        'STREAM: RAG retrieval failed, continuing without RAG:',
+        ragError
+      )
+    }
+
+    let aiRequest = buildChatRequest(
+      content,
+      history,
+      attachmentContext,
+      ragContext
+    )
+
+    if (getAIInputLength(aiRequest) > MAX_AI_CONTEXT_CHARS) {
+      return res.status(413).json({
+        message: 'Nội dung cuộc trò chuyện quá lớn để xử lý.'
+      })
+    }
+
+    const provider = createAIProvider(selectedModel.provider)
+
     const userMessage = await createMessage(
       chatId,
       userId,
@@ -90,15 +168,6 @@ export const streamChatResponse = async (
       let isSavedInDb = false
 
       try {
-        let extractedText: string | null = null
-
-        if (isExtractableMimeType(file.mimetype)) {
-          extractedText = await extractFileText(
-            file.path,
-            file.mimetype
-          )
-        }
-
         const cloudinaryResult =
           await uploadFileToCloudinary(
             file.path,
@@ -129,10 +198,11 @@ export const streamChatResponse = async (
           await deleteFileFromCloudinary(uploadedPublicId, uploadedResourceType)
         }
 
-        if (error instanceof FileExtractionError) {
-          return res.status(400).json({
-            message: 'Không thể xử lý nội dung file'
-          })
+        // Rollback userMessage để tránh để lại tin nhắn mồ côi khi đính kèm thất bại
+        try {
+          await prisma.message.delete({ where: { id: userMessage.id } })
+        } catch (rollbackError) {
+          console.error('STREAM: không thể rollback userMessage:', rollbackError)
         }
 
         return res.status(500).json({
@@ -141,54 +211,23 @@ export const streamChatResponse = async (
       } finally {
         safeDeleteFile(file.path)
       }
-    }
-
-    const history = await getChatHistory(
-      chatId,
-      userId
-    )
-
-    if (!history) {
-      return res.status(404).json({
-        message: 'Không tìm thấy cuộc trò chuyện'
-      })
-    }
-
-    const context = buildChatContext(history)
-    const attachmentContext = await getAttachmentContext(userMessage.id, userId)
-
-    let ragContext = ''
-
-    try {
-      if (content && content.trim().length >= 3) {
-        const ragResults = await semanticSearch(content, 3)
-        const relevantResults = filterRelevantChunks(ragResults)
-
-        if (relevantResults.length > 0) {
-          ragContext = buildContext(relevantResults)
+    } else {
+      const persistedAttachmentContext = await getAttachmentContext(userMessage.id, userId)
+      if (persistedAttachmentContext) {
+        attachmentContext = persistedAttachmentContext
+        aiRequest = buildChatRequest(
+          content,
+          history,
+          attachmentContext,
+          ragContext
+        )
+        if (getAIInputLength(aiRequest) > MAX_AI_CONTEXT_CHARS) {
+          return res.status(413).json({
+            message: 'Nội dung cuộc trò chuyện quá lớn để xử lý.'
+          })
         }
       }
-    } catch (ragError) {
-      console.warn(
-        'STREAM: RAG retrieval failed, continuing without RAG:',
-        ragError
-      )
     }
-
-    const prompt = buildChatPrompt(
-      content,
-      context,
-      attachmentContext,
-      ragContext
-    )
-
-    if (prompt.length > MAX_AI_CONTEXT_CHARS) {
-      return res.status(413).json({
-        message: 'Nội dung cuộc trò chuyện quá lớn để xử lý.'
-      })
-    }
-
-    const provider = createAIProvider(selectedModel.provider)
 
     res.setHeader('Content-Type', 'text/event-stream')
     res.setHeader('Cache-Control', 'no-cache')
@@ -203,7 +242,7 @@ export const streamChatResponse = async (
     })
 
     const stream = provider.generateResponseStream(
-      prompt,
+      aiRequest,
       selectedModel.model,
       abortController.signal
     )
@@ -324,9 +363,16 @@ export const streamChatResponse = async (
 
     console.error('Stream chat error:', error)
 
+    const clientErrorMessage =
+      error instanceof ProviderUnavailableError
+        ? error.message
+        : 'Đã xảy ra lỗi khi streaming'
+    const clientStatusCode =
+      error instanceof ProviderUnavailableError ? error.statusCode : 500
+
     if (!res.headersSent) {
-      return res.status(500).json({
-        message: 'Đã xảy ra lỗi khi streaming'
+      return res.status(clientStatusCode).json({
+        message: clientErrorMessage
       })
     }
 
@@ -334,7 +380,7 @@ export const streamChatResponse = async (
       res.write(
         `data: ${JSON.stringify({
           type: 'error',
-          message: 'Đã xảy ra lỗi khi streaming'
+          message: clientErrorMessage
         })}` + '\n\n'
       )
 

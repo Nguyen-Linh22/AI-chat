@@ -15,6 +15,16 @@ function getE2EDatabaseUrl(): string | undefined {
 }
 
 const e2eDatabaseUrl = getE2EDatabaseUrl()
+const isUiOnly = process.env.PW_UI_ONLY === '1'
+
+const gpuLaunchArgs = [
+  '--enable-gpu',
+  '--use-gl=angle',
+  '--use-angle=d3d11',
+  '--enable-gpu-rasterization',
+  '--enable-zero-copy',
+  '--ignore-gpu-blocklist',
+]
 
 export default defineConfig({
   testDir: './e2e',
@@ -23,7 +33,7 @@ export default defineConfig({
 
   retries: 0,
 
-  reporter: 'html',
+  reporter: isUiOnly ? [['list']] : 'html',
 
   use: {
     baseURL: 'http://localhost:5173',
@@ -53,18 +63,43 @@ export default defineConfig({
       },
       dependencies: ['setup'],
     },
+    {
+      name: 'ui-visual',
+      testMatch: /(?:composer-visual|auth-card-verification|model-picker-verification|m7-accessibility-verification)\.spec\.ts/,
+      use: {
+        ...devices['Desktop Chrome'],
+        trace: 'off',
+        screenshot: 'off',
+        video: 'off',
+      },
+    },
+    {
+      name: 'ui-themes',
+      testMatch: /(?:celestial|zyricon)-.*\.spec\.ts/,
+      use: {
+        ...devices['Desktop Chrome'],
+        trace: 'off',
+        screenshot: 'off',
+        video: 'off',
+        launchOptions: { args: gpuLaunchArgs },
+      },
+    },
   ],
 
   webServer: [
-    {
-      command: 'npm run dev --prefix backend',
-      url: 'http://localhost:3000/api/health',
-      reuseExistingServer: true,
-      timeout: 120_000,
-      env: {
-        ...(e2eDatabaseUrl ? { DATABASE_URL: e2eDatabaseUrl } : {}),
-      },
-    },
+    ...(!isUiOnly
+      ? [
+          {
+            command: 'npm run dev --prefix backend',
+            url: 'http://localhost:3000/api/health',
+            reuseExistingServer: true,
+            timeout: 120_000,
+            env: {
+              ...(e2eDatabaseUrl ? { DATABASE_URL: e2eDatabaseUrl } : {}),
+            },
+          },
+        ]
+      : []),
     {
       command: 'npm run dev --prefix frontend',
       url: 'http://localhost:5173',
