@@ -1,8 +1,21 @@
+export type ThemeTransitionDirection = 'expand' | 'shrink'
+
+const TRANSITION_DURATION_MS = 700
+const TRANSITION_EASING = 'cubic-bezier(0.65, 0, 0.35, 1)'
+
 let activeTransition: ViewTransition | null = null
+
+function clearTransitionState(root: HTMLElement) {
+  root.classList.remove('view-transition-active', 'vt-css-fallback', 'vt-reverse')
+  root.style.removeProperty('--vt-x')
+  root.style.removeProperty('--vt-y')
+  root.style.removeProperty('--vt-r')
+}
 
 export function executeThemeTransition(
   toggleFn: () => void,
-  triggerElement?: HTMLElement | null
+  triggerElement?: HTMLElement | null,
+  direction: ThemeTransitionDirection = 'expand'
 ) {
   // Respect reduced motion preference
   const prefersReducedMotion =
@@ -21,6 +34,8 @@ export function executeThemeTransition(
     return
   }
 
+  const root = document.documentElement
+
   // Cancel any active in-flight transition to prevent overlapping or race conditions
   if (activeTransition) {
     try {
@@ -29,10 +44,14 @@ export function executeThemeTransition(
       // Ignore if already completed or aborted
     }
     activeTransition = null
+    clearTransitionState(root)
   }
 
-  // 1. Get exact center of button or provided trigger element
-  const button = triggerElement || document.getElementById('theme-toggle-btn')
+  // 1. Get exact center of trigger element (Prompt #219 origin)
+  const button =
+    triggerElement ||
+    document.getElementById('theme-selector-btn') ||
+    document.getElementById('theme-toggle-btn')
   let centerX = window.innerWidth / 2
   let centerY = window.innerHeight / 2
 
@@ -48,12 +67,16 @@ export function executeThemeTransition(
     Math.max(centerY, window.innerHeight - centerY)
   )
 
-  // 3. Set CSS custom properties on documentElement for CSS animation fallback
-  const root = document.documentElement
+  const isShrink = direction === 'shrink'
+
+  // 3. Set CSS custom properties on documentElement for CSS animation fallback & stacking
   root.style.setProperty('--vt-x', `${centerX}px`)
   root.style.setProperty('--vt-y', `${centerY}px`)
   root.style.setProperty('--vt-r', `${maxRadius}px`)
   root.classList.add('view-transition-active')
+  if (isShrink) {
+    root.classList.add('vt-reverse')
+  }
 
   let didUpdate = false
 
@@ -68,19 +91,26 @@ export function executeThemeTransition(
     transition.ready
       .then(() => {
         let animatedWithWAAPI = false
+        const clipPath = isShrink
+          ? [
+              `circle(${maxRadius}px at ${centerX}px ${centerY}px)`,
+              `circle(0px at ${centerX}px ${centerY}px)`,
+            ]
+          : [
+              `circle(0px at ${centerX}px ${centerY}px)`,
+              `circle(${maxRadius}px at ${centerX}px ${centerY}px)`,
+            ]
+
         try {
           if (typeof root.animate === 'function') {
             root.animate(
+              { clipPath },
               {
-                clipPath: [
-                  `circle(0px at ${centerX}px ${centerY}px)`,
-                  `circle(${maxRadius}px at ${centerX}px ${centerY}px)`,
-                ],
-              },
-              {
-                duration: 500,
-                easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-                pseudoElement: '::view-transition-new(root)',
+                duration: TRANSITION_DURATION_MS,
+                easing: TRANSITION_EASING,
+                pseudoElement: isShrink
+                  ? '::view-transition-old(root)'
+                  : '::view-transition-new(root)',
               }
             )
             animatedWithWAAPI = true
@@ -100,24 +130,17 @@ export function executeThemeTransition(
     const onFinished = () => {
       if (activeTransition === transition) {
         activeTransition = null
-        root.classList.remove('view-transition-active', 'vt-css-fallback')
-        root.style.removeProperty('--vt-x')
-        root.style.removeProperty('--vt-y')
-        root.style.removeProperty('--vt-r')
+        clearTransitionState(root)
       }
     }
 
     transition.finished.then(onFinished, onFinished)
   } catch {
     // If startViewTransition threw before executing callback, ensure theme toggles
-    root.classList.remove('view-transition-active', 'vt-css-fallback')
-    root.style.removeProperty('--vt-x')
-    root.style.removeProperty('--vt-y')
-    root.style.removeProperty('--vt-r')
+    clearTransitionState(root)
     activeTransition = null
     if (!didUpdate) {
       toggleFn()
     }
   }
 }
-

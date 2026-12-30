@@ -31,6 +31,7 @@ export interface CosmicEngineOptions {
   qualityTier?: QualityTier;
   qualityMode?: QualityMode;
   prefersReducedMotion?: boolean;
+  isChatActive?: boolean;
   assetBasePath?: string;
   boundIntentId?: number;
   onFirstFrame?: (intentId: number) => void;

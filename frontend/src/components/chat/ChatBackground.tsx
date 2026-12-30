@@ -1,5 +1,6 @@
 import { lazy, memo, Suspense } from 'react'
 import { useThemeStore, isWorkspacePath } from '../../stores/themeStore'
+import { useMessageStore } from '../../stores/messageStore'
 import { CosmicStaticFallback } from '../../theme/zyricon/CosmicStaticFallback'
 import { CelestialDaylightBackground } from '../../theme/celestial'
 import '../../assets/chat-background/background.css'
@@ -17,6 +18,9 @@ interface ChatBackgroundProps {
 
 function ChatBackgroundComponent({ className = '' }: ChatBackgroundProps) {
   const theme = useThemeStore((state) => state.theme)
+  const hasChat = useMessageStore(
+    (state) => state.messages.length > 0 || Boolean(state.streamingMessageId)
+  )
   const isWorkspace = isWorkspacePath()
   const isZyriconActive = theme === 'zyricon' && isWorkspace
   const isLightActive = theme === 'light'
@@ -29,7 +33,7 @@ function ChatBackgroundComponent({ className = '' }: ChatBackgroundProps) {
     >
       {isZyriconActive ? (
         <Suspense fallback={<CosmicStaticFallback />}>
-          <LazyZyriconCosmicCanvas />
+          <LazyZyriconCosmicCanvas hasChat={hasChat} />
         </Suspense>
       ) : isLightActive ? (
         <CelestialDaylightBackground />

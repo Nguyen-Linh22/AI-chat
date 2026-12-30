@@ -1,5 +1,32 @@
 import { GoogleGenAI } from '@google/genai'
-import type { AIProvider } from './ai.provider.js'
+import {
+  normalizeAIInput,
+  type AIProvider,
+  type AIRequestInput
+} from './ai.provider.js'
+
+const buildGeminiParams = (input: AIRequestInput, signal?: AbortSignal) => {
+  if (typeof input === 'string') {
+    return {
+      contents: input,
+      config: {
+        abortSignal: signal
+      }
+    }
+  }
+
+  const { systemInstruction, messages } = normalizeAIInput(input)
+  return {
+    contents: messages.map((message) => ({
+      role: message.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: message.content }]
+    })),
+    config: {
+      ...(systemInstruction ? { systemInstruction } : {}),
+      abortSignal: signal
+    }
+  }
+}
 
 export class GeminiProvider implements AIProvider {
   private client: GoogleGenAI
@@ -11,34 +38,32 @@ export class GeminiProvider implements AIProvider {
   }
 
   async generateResponse(
-    prompt: string,
+    input: AIRequestInput,
     model: string,
     signal?: AbortSignal
   ): Promise<string> {
+    const { contents, config } = buildGeminiParams(input, signal)
     const response =
       await this.client.models.generateContent({
         model,
-        contents: prompt,
-        config: {
-          abortSignal: signal
-        }
+        contents,
+        config
       })
 
     return response.text ?? ''
   }
 
   async *generateResponseStream(
-    prompt: string,
+    input: AIRequestInput,
     model: string,
     signal?: AbortSignal
   ): AsyncGenerator<string> {
+    const { contents, config } = buildGeminiParams(input, signal)
     const stream =
       await this.client.models.generateContentStream({
         model,
-        contents: prompt,
-        config: {
-          abortSignal: signal
-        }
+        contents,
+        config
       })
 
     for await (const chunk of stream) {

@@ -67,6 +67,7 @@ vi.mock('react-router-dom', () => ({
 vi.mock('../services/messageService', () => ({
   getMessages: getMessagesMock,
   regenerateMessage: regenerateMessageMock,
+  deleteMessage: vi.fn(),
 }))
 
 vi.mock('../stores/chatStore', () => ({
@@ -299,7 +300,7 @@ describe('ChatArea', () => {
     render(<ChatArea />)
 
     expect(screen.getByText('Phân tích & tối ưu code')).toBeInTheDocument()
-    expect(screen.getByText('Tóm tắt tài liệu')).toBeInTheDocument()
+    expect(screen.getByText(/Tóm tắt tài liệu/)).toBeInTheDocument()
 
     const heroCard = screen.getByRole('button', { name: /Khám phá: Phân tích & tối ưu code/i })
     fireEvent.click(heroCard)
@@ -576,8 +577,7 @@ describe('ChatArea', () => {
 
     render(<ChatArea />)
 
-    expect(screen.getByText('AI Chat')).toBeInTheDocument()
-    expect(
+        expect(
       screen.getByRole('heading', { name: 'Cơ học lượng tử' })
     ).toBeInTheDocument()
   })

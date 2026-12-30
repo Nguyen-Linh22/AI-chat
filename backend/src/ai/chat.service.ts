@@ -1,6 +1,6 @@
 import { getChatHistory } from './context/chat-history.service.js'
-import { buildChatContext } from './context/chat.context.js'
-import { buildChatPrompt, MAX_AI_CONTEXT_CHARS } from './prompts/chat.prompt.js'
+import { buildChatRequest, MAX_AI_CONTEXT_CHARS } from './prompts/chat.prompt.js'
+import { getAIInputLength } from './providers/ai.provider.js'
 import { generateAIResponse } from './ai.service.js'
 import { getModelById } from './model.registry.js'
 
@@ -9,11 +9,14 @@ export const generateChatResponse = async (
   userId: string,
   userMessage: string,
   modelId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  excludeMessageId?: string
 ): Promise<string | null> => {
   const history = await getChatHistory(
     chatId,
-    userId
+    userId,
+    20,
+    excludeMessageId ? { excludeMessageId } : undefined
   )
 
   if (!history) {
@@ -28,22 +31,28 @@ export const generateChatResponse = async (
     )
   }
 
-  const context = buildChatContext(history)
+  if (selectedModel.available === false) {
+    const error = new Error(
+      selectedModel.disabledReason || `AI model không khả dụng: ${modelId}`
+    )
+    ;(error as any).statusCode = 400
+    throw error
+  }
 
-  const prompt = buildChatPrompt(
+  const aiRequest = buildChatRequest(
     userMessage,
-    context,
+    history,
     ''
   )
 
-  if (prompt.length > MAX_AI_CONTEXT_CHARS) {
+  if (getAIInputLength(aiRequest) > MAX_AI_CONTEXT_CHARS) {
     const error = new Error('Nội dung cuộc trò chuyện quá lớn để xử lý.')
     ;(error as any).statusCode = 413
     throw error
   }
 
   const response = await generateAIResponse(
-    prompt,
+    aiRequest,
     selectedModel.model,
     selectedModel.provider,
     signal

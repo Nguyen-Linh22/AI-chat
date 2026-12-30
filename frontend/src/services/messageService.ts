@@ -1,4 +1,5 @@
 import { apiClient, API_URL } from './apiClient'
+import { StreamServerError } from './streamService'
 
 export interface Attachment {
   id: string
@@ -84,6 +85,19 @@ export const sendMessage = async (
   return data.data
 }
 
+export const deleteMessage = async (
+  chatId: string,
+  messageId: string
+): Promise<void> => {
+  const response = await apiClient.delete(
+    `/api/chats/${chatId}/messages/${messageId}`
+  )
+
+  if (!response.ok) {
+    throw new Error('Không thể xóa tin nhắn')
+  }
+}
+
 export const regenerateMessage = async (
   chatId: string,
   messageId: string,
@@ -107,6 +121,16 @@ export const regenerateMessage = async (
   )
 
   if (!response.ok) {
+    let serverMessage: string | undefined
+    if (typeof response.json === 'function') {
+      const errorData = await response.json().catch(() => null)
+      if (errorData && typeof errorData.message === 'string' && errorData.message.trim()) {
+        serverMessage = errorData.message
+      }
+    }
+    if (serverMessage) {
+      throw new StreamServerError(serverMessage)
+    }
     throw new Error(
       'Không thể regenerate message'
     )
@@ -160,7 +184,7 @@ export const regenerateMessage = async (
         }
 
         if (data.type === 'error') {
-          throw new Error(
+          throw new StreamServerError(
             data.message ||
               'Regenerate thất bại'
           )

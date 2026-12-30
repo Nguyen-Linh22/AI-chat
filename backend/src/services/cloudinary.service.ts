@@ -15,7 +15,11 @@ export const uploadFileToCloudinary = async (
 }
 
 export const getResourceTypeFromMime = (mimeType?: string): 'image' | 'raw' => {
-  if (mimeType && mimeType.startsWith('image/')) {
+  // Với upload resource_type='auto', Cloudinary lưu cả ảnh lẫn PDF dưới resource_type='image'
+  if (
+    mimeType &&
+    (mimeType.startsWith('image/') || mimeType === 'application/pdf')
+  ) {
     return 'image'
   }
   return 'raw'
@@ -23,19 +27,29 @@ export const getResourceTypeFromMime = (mimeType?: string): 'image' | 'raw' => {
 
 /**
  * Xóa file trên Cloudinary khi xảy ra lỗi DB (rollback) hoặc khi user xóa Message/Chat.
- * Sử dụng đúng public_id và resource_type đã lưu.
+ * Sử dụng đúng public_id và resource_type; với PDF thử thêm fallback 'raw' nếu không tìm thấy ở 'image'.
  * Lỗi dọn dẹp được bắt và ghi log server-side, không làm crash luồng xóa DB.
  */
 export const deleteFileFromCloudinary = async (
   publicId?: string,
-  resourceType: 'image' | 'raw' | 'video' | string = 'image'
+  resourceType: 'image' | 'raw' | 'video' | string = 'image',
+  fallbackRaw = false
 ): Promise<void> => {
   if (!publicId) return
 
   try {
-    await cloudinary.uploader.destroy(publicId, {
+    const res = await cloudinary.uploader.destroy(publicId, {
       resource_type: resourceType as any
     })
+
+    if (fallbackRaw && resourceType === 'image' && res?.result === 'not found') {
+      await cloudinary.uploader.destroy(publicId, {
+        resource_type: 'raw'
+      })
+      console.log(`CLOUDINARY CLEANUP: Đã xóa file ${publicId} (raw fallback)`)
+      return
+    }
+
     console.log(
       `CLOUDINARY CLEANUP: Đã xóa file ${publicId} (${resourceType})`
     )
@@ -45,16 +59,24 @@ export const deleteFileFromCloudinary = async (
 }
 
 /**
- * Xóa danh sách file đính kèm trên Cloudinary một cách an toàn.
+ * Xóa danh sách file đính kèm trên Cloudinary song song và an toàn.
  * Bỏ qua các attachment không có cloudinaryPublicId (backward-compatibility).
  */
 export const cleanupCloudinaryAttachments = async (
   attachments: Array<{ cloudinaryPublicId: string | null; fileType: string }>
 ): Promise<void> => {
-  for (const attachment of attachments) {
-    if (attachment.cloudinaryPublicId) {
+  const targets = attachments.filter((att) => Boolean(att.cloudinaryPublicId))
+  if (targets.length === 0) return
+
+  await Promise.allSettled(
+    targets.map((attachment) => {
       const resourceType = getResourceTypeFromMime(attachment.fileType)
-      await deleteFileFromCloudinary(attachment.cloudinaryPublicId, resourceType)
-    }
-  }
+      const isPdf = attachment.fileType === 'application/pdf'
+      return deleteFileFromCloudinary(
+        attachment.cloudinaryPublicId!,
+        resourceType,
+        isPdf
+      )
+    })
+  )
 }

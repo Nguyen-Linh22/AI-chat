@@ -47,13 +47,14 @@ export function groupChatsByDate(chats: ChatSession[], referenceDate: Date = new
   }
 
   for (const chat of chats) {
-    if (!chat.createdAt) {
-      // In mocks/tests where createdAt is omitted, keep them under 'today' so they remain accessible
+    const dateValue = chat.updatedAt || chat.createdAt
+    if (!dateValue) {
+      // In mocks/tests where timestamps are omitted, keep them under 'today' so they remain accessible
       groups.today.push(chat)
       continue
     }
 
-    const timestamp = new Date(chat.createdAt).getTime()
+    const timestamp = new Date(dateValue).getTime()
 
     if (Number.isNaN(timestamp)) {
       groups.older.push(chat)
@@ -79,4 +80,30 @@ export function groupChatsByDate(chats: ChatSession[], referenceDate: Date = new
   ]
 
   return result.filter((g) => g.chats.length > 0)
+}
+
+/**
+ * Định dạng thời gian tương đối tiếng Việt thống nhất cho Sidebar và SearchChatModal.
+ */
+export function formatRelativeChatTime(dateStr?: string): string {
+  if (!dateStr) {
+    return ''
+  }
+  const timestamp = new Date(dateStr).getTime()
+  if (Number.isNaN(timestamp)) {
+    return ''
+  }
+  const diffMs = Math.max(0, Date.now() - timestamp)
+  const mins = Math.floor(diffMs / 60_000)
+  if (mins < 1) return 'Vừa xong'
+  if (mins < 60) return `${mins} phút trước`
+  const hours = Math.floor(diffMs / 3_600_000)
+  if (hours < 24) return `${hours} giờ trước`
+  const days = Math.floor(diffMs / 86_400_000)
+  if (days === 1) return 'Hôm qua'
+  if (days < 7) return `${days} ngày trước`
+  return new Date(timestamp).toLocaleDateString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+  })
 }

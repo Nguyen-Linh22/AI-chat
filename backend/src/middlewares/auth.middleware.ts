@@ -25,26 +25,33 @@ export const authMiddleware = async (
     })
   }
 
+  let payload: string | jwt.JwtPayload
   try {
-    const payload = jwt.verify(token, jwtSecret, {
+    payload = jwt.verify(token, jwtSecret, {
       algorithms: ['HS256']
     })
+  } catch {
+    return res.status(401).json({
+      message: 'Token không hợp lệ hoặc đã hết hạn'
+    })
+  }
 
-    if (
-      typeof payload !== 'object' ||
-      payload === null ||
-      !('userId' in payload)
-    ) {
-      return res.status(401).json({
-        message: 'Token không hợp lệ'
-      })
-    }
+  if (
+    typeof payload !== 'object' ||
+    payload === null ||
+    !('userId' in payload)
+  ) {
+    return res.status(401).json({
+      message: 'Token không hợp lệ'
+    })
+  }
 
-    const tokenPayload = payload as {
-      userId: string
-      tokenVersion?: number
-    }
+  const tokenPayload = payload as {
+    userId: string
+    tokenVersion?: number
+  }
 
+  try {
     const user = await prisma.user.findUnique({
       where: {
         id: String(tokenPayload.userId)
@@ -65,8 +72,7 @@ export const authMiddleware = async (
 
     next()
   } catch (error) {
-    return res.status(401).json({
-      message: 'Token không hợp lệ hoặc đã hết hạn'
-    })
+    // Lỗi kết nối DB tạm thời chuyển tới errorHandler (500) thay vì trả 401 làm văng phiên user
+    return next(error)
   }
 }

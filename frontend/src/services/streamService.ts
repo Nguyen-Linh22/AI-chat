@@ -1,6 +1,13 @@
 import type { Message } from './messageService'
 import { API_URL } from './apiClient'
 
+export class StreamServerError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'StreamServerError'
+  }
+}
+
 interface StreamMessageResult {
   userMessage: Message
   assistantMessage: Message
@@ -34,6 +41,16 @@ export const streamMessage = async (
   )
 
   if (!response.ok) {
+    let serverMessage: string | undefined
+    if (typeof response.json === 'function') {
+      const errorData = await response.json().catch(() => null)
+      if (errorData && typeof errorData.message === 'string' && errorData.message.trim()) {
+        serverMessage = errorData.message
+      }
+    }
+    if (serverMessage) {
+      throw new StreamServerError(serverMessage)
+    }
     throw new Error(
       `Streaming request failed: ${response.status}`
     )
@@ -81,7 +98,7 @@ export const streamMessage = async (
         }
 
         if (parsed.type === 'error') {
-          throw new Error(parsed.message)
+          throw new StreamServerError(parsed.message || 'Đã xảy ra lỗi khi streaming')
         }
 
         if (parsed.type === 'done') {

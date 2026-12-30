@@ -2,6 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { Link, useNavigate } from 'react-router-dom'
 import { AuthAlert } from '../components/auth/AuthAlert'
+import {
+  GoogleAuthButton,
+  type GoogleAuthButtonStatus,
+} from '../components/auth/GoogleAuthButton'
 import '../components/auth/LoginFormDesign.css'
 import { apiClient } from '../services/apiClient'
 import { loginWithGoogle } from '../services/authService'
@@ -39,11 +43,28 @@ function LoginPage() {
   const [submitted, setSubmitted] = useState(false)
   const [serverError, setServerError] = useState('')
   const [loading, setLoading] = useState(false)
-  const [googleLoading, setGoogleLoading] = useState(false)
+  const [googleStatus, setGoogleStatus] = useState<GoogleAuthButtonStatus>('idle')
+  const [googlePressed, setGooglePressed] = useState(false)
   const [isShaking, setIsShaking] = useState(false)
   const summaryRef = useRef<HTMLDivElement>(null)
   const googleButtonRef = useRef<HTMLDivElement>(null)
+  const pressTimerRef = useRef<number | null>(null)
   const isMountedRef = useRef(true)
+
+  const googleLoading = googleStatus !== 'idle'
+
+  const triggerGooglePress = useCallback(() => {
+    setGooglePressed(true)
+    if (pressTimerRef.current !== null) {
+      window.clearTimeout(pressTimerRef.current)
+    }
+    pressTimerRef.current = window.setTimeout(() => {
+      if (isMountedRef.current) {
+        setGooglePressed(false)
+      }
+      pressTimerRef.current = null
+    }, 160)
+  }, [])
 
   const emailError = validateEmail(email)
   const passwordError = validatePassword(password)
@@ -117,7 +138,7 @@ function LoginPage() {
     async (credential: string) => {
       if (!isMountedRef.current) return
       try {
-        setGoogleLoading(true)
+        setGoogleStatus('busy')
         setServerError('')
 
         const data = await loginWithGoogle(credential)
@@ -131,15 +152,22 @@ function LoginPage() {
         setChats(chats)
         setCurrentChatId?.(null)
 
+        setGoogleStatus('ok')
+        const prefersReducedMotion =
+          typeof window !== 'undefined' &&
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        if (!prefersReducedMotion) {
+          await new Promise((resolve) => window.setTimeout(resolve, 550))
+        }
+        if (!isMountedRef.current) return
+
         navigate('/chat')
       } catch (err: any) {
         if (!isMountedRef.current) return
+        setGoogleStatus('idle')
         setServerError(err.message || 'Đăng nhập Google thất bại')
         triggerShake()
-      } finally {
-        if (isMountedRef.current) {
-          setGoogleLoading(false)
-        }
       }
     },
     [navigate, setChats, setCurrentChatId, setUser]
@@ -174,6 +202,7 @@ function LoginPage() {
           text: 'continue_with',
           shape: 'pill',
           width: googleButtonRef.current.clientWidth || 280,
+          click_listener: triggerGooglePress,
         })
       })
       .catch(() => {
@@ -183,9 +212,12 @@ function LoginPage() {
 
     return () => {
       isMountedRef.current = false
+      if (pressTimerRef.current !== null) {
+        window.clearTimeout(pressTimerRef.current)
+      }
       unregister()
     }
-  }, [handleGoogleCredential])
+  }, [handleGoogleCredential, triggerGooglePress])
 
   // Đồng bộ màu nền #212121 lên body để tránh khoảng hở / viền khi zoom hoặc overscroll
   useEffect(() => {
@@ -330,12 +362,13 @@ function LoginPage() {
                 {loading ? 'Đang đăng nhập...' : 'Sign In'}
               </button>
 
-              {/* Official Google Sign-In Slot */}
-              <div
-                ref={googleButtonRef}
-                data-testid="google-signin-button"
-                aria-label="Tiếp tục với Google"
-                className="google-sign-in-slot"
+              {/* Redesigned Google Sign-In Button (Lucian UX/UI Prompt #401) */}
+              <GoogleAuthButton
+                status={googleStatus}
+                disabled={loading}
+                pressed={googlePressed}
+                idleLabel="Continue with Google"
+                gisContainerRef={googleButtonRef}
               />
 
               {/* Footer with Registration and Password Links */}
@@ -343,10 +376,8 @@ function LoginPage() {
                 Don't have an account?{' '}
                 <Link
                   to="/register"
-                  role="button"
                   aria-label="Đăng ký tài khoản - Sign up, it's free!"
                   className="link"
-                  onClick={() => navigate('/register')}
                 >
                   Sign up, it's free!
                 </Link>

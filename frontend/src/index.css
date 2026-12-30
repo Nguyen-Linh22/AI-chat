@@ -106,6 +106,8 @@
 }
 
 @theme {
+  --font-sans: 'Be Vietnam Pro', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --color-workspace-canvas: var(--workspace-canvas);
   --color-workspace-sidebar: var(--workspace-sidebar);
   --color-workspace-surface: var(--workspace-surface);
@@ -132,6 +134,33 @@ body,
 body {
   background-color: var(--workspace-canvas);
   color: var(--workspace-text-primary);
+  font-family: var(--font-sans);
+  font-size-adjust: from-font;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background-color: var(--brand-primary-light);
+  color: var(--workspace-text-primary);
+}
+
+input,
+textarea {
+  caret-color: var(--brand-primary);
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+.markdown-prose p,
+.markdown-prose blockquote {
+  text-wrap: pretty;
+  overflow-wrap: break-word;
 }
 
 /* ===== Universal Button Cursor Pointer Rules ===== */
@@ -902,7 +931,7 @@ body,
 header,
 aside,
 #model-selector-btn,
-#theme-toggle-btn {
+#theme-selector-btn {
   transition-property: background-color, border-color, color;
   transition-duration: 200ms;
   transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
@@ -914,12 +943,12 @@ aside,
   header,
   aside,
   #model-selector-btn,
-  #theme-toggle-btn {
+  #theme-selector-btn {
     transition: none !important;
   }
 }
 
-/* ===== Experiment B: View Transitions Circular Reveal ===== */
+/* ===== View Transitions Bidirectional Circular Reveal (Lucian Prompt #219) ===== */
 
 /* Base View Transition pseudo-element setup: disable default cross-fade */
 ::view-transition-old(root),
@@ -936,9 +965,22 @@ aside,
   z-index: 9999;
 }
 
-/* Fallback circular reveal keyframes via CSS variables if WAAPI is not used */
-html.vt-css-fallback::view-transition-new(root) {
-  animation: vt-circular-reveal 500ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+/* Reverse stacking when contracting Dark/Zyricon back into the trigger button to unveil Light */
+html.vt-reverse::view-transition-old(root) {
+  z-index: 9999;
+}
+
+html.vt-reverse::view-transition-new(root) {
+  z-index: 1;
+}
+
+/* Fallback circular reveal/shrink keyframes via CSS variables if WAAPI is not used */
+html.vt-css-fallback:not(.vt-reverse)::view-transition-new(root) {
+  animation: vt-circular-reveal 700ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+
+html.vt-css-fallback.vt-reverse::view-transition-old(root) {
+  animation: vt-circular-shrink 700ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
 }
 
 @keyframes vt-circular-reveal {
@@ -950,12 +992,21 @@ html.vt-css-fallback::view-transition-new(root) {
   }
 }
 
-/* Suppress Experiment C surface color transitions during View Transitions to avoid double-interpolation */
+@keyframes vt-circular-shrink {
+  from {
+    clip-path: circle(var(--vt-r, 150vw) at var(--vt-x, 50%) var(--vt-y, 50%));
+  }
+  to {
+    clip-path: circle(0px at var(--vt-x, 50%) var(--vt-y, 50%));
+  }
+}
+
+/* Suppress surface color transitions during View Transitions to avoid double-interpolation */
 html.view-transition-active body,
 html.view-transition-active header,
 html.view-transition-active aside,
 html.view-transition-active #model-selector-btn,
-html.view-transition-active #theme-toggle-btn {
+html.view-transition-active #theme-selector-btn {
   transition: none !important;
 }
 
@@ -1039,8 +1090,13 @@ html.view-transition-active #theme-toggle-btn {
 }
 
 
-/* ===== Sidebar Motion (Premium AI Workspace) ===== */
+/* ===== Sidebar Motion (Lucian UX/UI Prompt #417 Spring Choreography) ===== */
 .sidebar-motion {
+  --sb-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --sb-spring: cubic-bezier(0.34, 1.45, 0.64, 1);
+  --sb-rail-spring: cubic-bezier(0.3, 1.3, 0.45, 1);
+  --sb-pill-spring: cubic-bezier(0.3, 1.45, 0.5, 1);
+  --sb-toggle-spring: cubic-bezier(0.3, 1.6, 0.5, 1);
   will-change: transform, width;
   transition-property: transform, box-shadow;
   transition-duration: 300ms;
@@ -1050,18 +1106,98 @@ html.view-transition-active #theme-toggle-btn {
 @media (min-width: 768px) {
   .sidebar-motion {
     transition-property: width, min-width;
-    transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
-  }
-  .sidebar-motion[data-collapsed="true"] {
-    transition-duration: 200ms;
-  }
-  .sidebar-motion[data-collapsed="false"] {
-    transition-duration: 240ms;
+    transition-duration: 600ms;
+    transition-timing-function: var(--sb-rail-spring);
   }
 }
 
+/* Staggered label reveal/hide matching Prompt #417 (.u417-lb) */
+.sidebar-label-motion {
+  white-space: nowrap;
+  overflow: hidden;
+  transition:
+    opacity 300ms var(--sb-ease, cubic-bezier(0.2, 0.8, 0.2, 1)) 120ms,
+    transform 450ms var(--sb-ease, cubic-bezier(0.2, 0.8, 0.2, 1)) 100ms,
+    max-width 450ms var(--sb-ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+}
+
+#app-sidebar[data-collapsed="true"] .sidebar-label-motion {
+  opacity: 0;
+  transform: translateX(-8px);
+  transition:
+    opacity 150ms ease,
+    transform 250ms ease,
+    max-width 250ms ease;
+}
+
+/* Spring-gliding active pill matching Prompt #417 (.u417-pl) */
+.sidebar-active-pill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 0.75rem;
+  transform: translate3d(var(--pill-x, 0px), var(--pill-y, 0px), 0);
+  width: var(--pill-w, 0px);
+  height: var(--pill-h, 0px);
+  opacity: var(--pill-o, 0);
+  transition:
+    transform 550ms var(--sb-pill-spring, cubic-bezier(0.3, 1.45, 0.5, 1)),
+    width 400ms var(--sb-ease, cubic-bezier(0.2, 0.8, 0.2, 1)),
+    height 400ms var(--sb-ease, cubic-bezier(0.2, 0.8, 0.2, 1)),
+    opacity 200ms ease;
+}
+
+/* Tactile icon spring press matching Prompt #417 (.u417-it svg) */
+.sidebar-item-icon {
+  transition:
+    transform 450ms var(--sb-spring, cubic-bezier(0.34, 1.45, 0.64, 1)),
+    color 200ms ease;
+}
+
+.sidebar-nav-btn:active .sidebar-item-icon {
+  transform: scale(0.85);
+}
+
+/* Floating circular edge toggle button matching Prompt #417 (.u417-tg) */
+.sidebar-edge-toggle {
+  position: absolute;
+  right: -12px;
+  top: 20px;
+  z-index: 30;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  transition:
+    transform 500ms var(--sb-toggle-spring, cubic-bezier(0.3, 1.6, 0.5, 1)),
+    color 200ms ease,
+    box-shadow 200ms ease;
+}
+
+.sidebar-edge-toggle:hover {
+  transform: scale(1.12);
+}
+
+.sidebar-edge-toggle:active {
+  transform: scale(0.94);
+}
+
+.sidebar-edge-toggle svg {
+  transition: transform 550ms var(--sb-toggle-spring, cubic-bezier(0.3, 1.6, 0.5, 1));
+}
+
+#app-sidebar[data-collapsed="true"] .sidebar-edge-toggle svg {
+  transform: rotate(180deg);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .sidebar-motion {
+  .sidebar-motion,
+  .sidebar-label-motion,
+  .sidebar-active-pill,
+  .sidebar-item-icon,
+  .sidebar-edge-toggle,
+  .sidebar-edge-toggle svg {
     transition: none !important;
   }
 }
@@ -1091,8 +1227,8 @@ html.view-transition-active #theme-toggle-btn {
   box-shadow: 0 0 8px rgba(245, 158, 11, 0.65) !important;
 }
 
-/* Light Theme Sidebar Active Item Card */
-:is(html:not(.dark):not(.zyricon), html.light, [data-theme='light']) .sidebar-active-item {
+/* Light Theme Sidebar Active Pill & Item Accent */
+:is(html:not(.dark):not(.zyricon), html.light, [data-theme='light']) .sidebar-active-pill {
   background: #FFFFFF !important;
   border-color: rgba(245, 158, 11, 0.45) !important;
   box-shadow: 0 2px 10px rgba(245, 158, 11, 0.12), 0 1px 3px rgba(0, 0, 0, 0.05) !important;

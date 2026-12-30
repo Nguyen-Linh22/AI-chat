@@ -94,7 +94,7 @@ describe('LoginPage', () => {
       screen.getByRole('button', { name: /ng nh.*p/ })
     ).toBeInTheDocument()
     expect(
-      screen.getByRole('button', { name: /ng k/ })
+      screen.getByRole('link', { name: /ng k/ })
     ).toBeInTheDocument()
   })
 
@@ -269,16 +269,16 @@ describe('LoginPage', () => {
     })
   })
 
-  it('navigates to register page when register button is clicked', async () => {
+  it('renders semantic link to register page without duplicate imperative navigation', async () => {
     const user = userEvent.setup()
 
     renderLoginPage()
 
-    await user.click(
-      screen.getByRole('button', { name: /ng k/ })
-    )
+    const registerLink = screen.getByRole('link', { name: /ng k/ })
+    expect(registerLink).toHaveAttribute('href', '/register')
 
-    expect(navigateMock).toHaveBeenCalledWith('/register')
+    await user.click(registerLink)
+    expect(navigateMock).not.toHaveBeenCalled()
   })
 
   it('shows inline errors, a summary, and skips the API for an empty submit', async () => {

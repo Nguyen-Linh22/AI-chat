@@ -36,7 +36,13 @@ describe('Chat Service', () => {
     expect(response).toBe('AI response')
 
     expect(generateAIResponseMock).toHaveBeenCalledWith(
-      expect.stringContaining('Hello'),
+      expect.objectContaining({
+        systemInstruction: expect.any(String),
+        messages: [
+          { role: 'user', content: 'Previous message' },
+          { role: 'user', content: 'Hello' }
+        ]
+      }),
       'qwen3:1.7b',
       'ollama',
       undefined
@@ -57,7 +63,13 @@ describe('Chat Service', () => {
     )
 
     expect(generateAIResponseMock).toHaveBeenCalledWith(
-      expect.stringContaining('Cancel test'),
+      expect.objectContaining({
+        systemInstruction: expect.any(String),
+        messages: [
+          { role: 'user', content: 'Previous message' },
+          { role: 'user', content: 'Cancel test' }
+        ]
+      }),
       'qwen3:1.7b',
       'ollama',
       controller.signal

@@ -6,7 +6,7 @@ export const SUPPORTED_EXTRACTION_MIMES = [
   'text/plain'
 ] as const
 
-export const MAX_EXTRACTED_TEXT_CHARS = 50_000 // 50.000 ký tự tối đa cho 1 file
+export const MAX_EXTRACTED_TEXT_CHARS = 20_000 // 20.000 ký tự tối đa để nằm gọn trong ngân sách prompt 30.000 ký tự
 
 export class FileExtractionError extends Error {
   constructor(message: string) {
@@ -23,7 +23,7 @@ const limitExtractedText = (text: string): string => {
   if (text.length > MAX_EXTRACTED_TEXT_CHARS) {
     return (
       text.slice(0, MAX_EXTRACTED_TEXT_CHARS) +
-      '\n\n[...Nội dung đã được cắt bớt do vượt quá giới hạn 50.000 ký tự...]'
+      '\n\n[...Nội dung đã được cắt bớt do vượt quá giới hạn 20.000 ký tự...]'
     )
   }
   return text

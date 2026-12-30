@@ -90,15 +90,15 @@ export const deleteChat = async (
     }
   })
 
-  if (attachments.length > 0) {
-    await cleanupCloudinaryAttachments(attachments)
-  }
-
   await prisma.chatSession.delete({
     where: {
       id: chatId
     }
   })
+
+  if (attachments.length > 0) {
+    await cleanupCloudinaryAttachments(attachments)
+  }
 
   return chat
 }

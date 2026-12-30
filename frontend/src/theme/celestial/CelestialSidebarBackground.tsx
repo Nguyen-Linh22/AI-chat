@@ -1,5 +1,5 @@
 import React from 'react';
-import { CELESTIAL_ASSETS } from './celestial.config';
+import { CELESTIAL_SIDEBAR_CLOUDS } from './celestial.config';
 import './celestial.css';
 
 export interface CelestialSidebarBackgroundProps {
@@ -12,43 +12,6 @@ export interface CelestialSidebarBackgroundProps {
   /** Whether the background is hidden from assistive technologies (default true) */
   ariaHidden?: boolean;
 }
-
-export interface SidebarCloudConfig {
-  id: string;
-  name: string;
-  asset: string;
-  duration: number; // in seconds
-  delay: number; // in seconds
-  opacity: number;
-  topPercent: number;
-  heightPercent: number;
-  zIndex: number;
-}
-
-export const CELESTIAL_SIDEBAR_CLOUDS: SidebarCloudConfig[] = [
-  {
-    id: 'sidebar-cirrus',
-    name: 'High Cirrus',
-    asset: CELESTIAL_ASSETS.CIRRUS_HIGH,
-    duration: 140, // 140s slow loop
-    delay: 0,
-    opacity: 0.22,
-    topPercent: 8,
-    heightPercent: 24,
-    zIndex: 2,
-  },
-  {
-    id: 'sidebar-stratus',
-    name: 'Soft Stratus',
-    asset: CELESTIAL_ASSETS.STRATUS_LOW,
-    duration: 180, // 180s ultra slow loop
-    delay: -45, // Staggered phase offset
-    opacity: 0.28,
-    topPercent: 60,
-    heightPercent: 35,
-    zIndex: 3,
-  },
-];
 
 /**
  * CELESTIAL SIDEBAR BACKGROUND

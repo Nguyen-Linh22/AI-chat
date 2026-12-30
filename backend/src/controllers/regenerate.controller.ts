@@ -3,8 +3,8 @@ import {
   updateAssistantMessage
 } from '../services/message.service.js'
 import { getChatHistory } from '../ai/context/chat-history.service.js'
-import { buildChatContext } from '../ai/context/chat.context.js'
-import { buildChatPrompt, MAX_AI_CONTEXT_CHARS } from '../ai/prompts/chat.prompt.js'
+import { buildChatRequest, MAX_AI_CONTEXT_CHARS } from '../ai/prompts/chat.prompt.js'
+import { getAIInputLength } from '../ai/providers/ai.provider.js'
 import {
   semanticSearch,
   buildContext,
@@ -12,6 +12,8 @@ import {
 } from '../rag/rag.service.js'
 import { getModelById } from '../ai/model.registry.js'
 import { createAIProvider } from '../ai/ai.router.js'
+import { ProviderUnavailableError } from '../ai/providers/ollama.provider.js'
+import { getAttachmentContext } from '../services/attachment-context.service.js'
 import { prisma } from '../lib/prisma.js'
 import { AI_TIMEOUT_MS } from '../ai/ai.config.js'
 import {
@@ -62,6 +64,15 @@ export const regenerateMessage = async (
       })
     }
 
+    if (selectedModel.available === false) {
+      clearTimeout(timeoutId)
+      return res.status(400).json({
+        message:
+          selectedModel.disabledReason ||
+          `AI model hiện không khả dụng: ${modelId}`
+      })
+    }
+
     const targetMessage =
       await prisma.message.findFirst({
         where: {
@@ -107,7 +118,9 @@ export const regenerateMessage = async (
     const history =
       await getChatHistory(
         chatId,
-        userId
+        userId,
+        20,
+        { beforeCreatedAt: previousUserMessage.createdAt }
       )
 
     if (!history) {
@@ -118,8 +131,10 @@ export const regenerateMessage = async (
       })
     }
 
-    const context =
-      buildChatContext(history)
+    const attachmentContext = await getAttachmentContext(
+      previousUserMessage.id,
+      userId
+    )
 
     let ragContext = ''
 
@@ -144,15 +159,15 @@ export const regenerateMessage = async (
       )
     }
 
-    const prompt =
-      buildChatPrompt(
+    const aiRequest =
+      buildChatRequest(
         previousUserMessage.content,
-        context,
-        '',
+        history,
+        attachmentContext,
         ragContext
       )
 
-    if (prompt.length > MAX_AI_CONTEXT_CHARS) {
+    if (getAIInputLength(aiRequest) > MAX_AI_CONTEXT_CHARS) {
       clearTimeout(timeoutId)
       return res.status(413).json({
         message: 'Nội dung cuộc trò chuyện quá lớn để xử lý.'
@@ -192,7 +207,7 @@ export const regenerateMessage = async (
 
     const stream =
       provider.generateResponseStream(
-        prompt,
+        aiRequest,
         selectedModel.model,
         abortController.signal
       )
@@ -294,10 +309,16 @@ export const regenerateMessage = async (
       error
     )
 
+    const clientErrorMessage =
+      error instanceof ProviderUnavailableError
+        ? error.message
+        : 'Đã xảy ra lỗi khi regenerate'
+    const clientStatusCode =
+      error instanceof ProviderUnavailableError ? error.statusCode : 500
+
     if (!res.headersSent) {
-      return res.status(500).json({
-        message:
-          'Đã xảy ra lỗi khi regenerate'
+      return res.status(clientStatusCode).json({
+        message: clientErrorMessage
       })
     }
 
@@ -305,8 +326,7 @@ export const regenerateMessage = async (
       res.write(
         `data: ${JSON.stringify({
           type: 'error',
-          message:
-            'Đã xảy ra lỗi khi regenerate'
+          message: clientErrorMessage
         })}\n\n`
       )
 

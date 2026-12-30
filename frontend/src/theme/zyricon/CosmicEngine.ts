@@ -127,7 +127,11 @@ export class CosmicEngine {
     this.camera.position.set(0, 0, 50);
 
     // 4. Motion controller
-    this.motionController = new CosmicMotionController(this.camera, options.prefersReducedMotion ?? false);
+    this.motionController = new CosmicMotionController(
+      this.camera,
+      options.prefersReducedMotion ?? false,
+      options.isChatActive ?? false
+    );
 
     // 5. Deep space environment (Stars + Nebula + Lights)
     this.deepSpace = new DeepSpaceScene(this.scene, tier, options.prefersReducedMotion ?? false);
@@ -453,6 +457,10 @@ export class CosmicEngine {
   public setReducedMotion(reduced: boolean): void {
     this.motionController?.setReducedMotion(reduced);
     this.deepSpace?.setReducedMotion(reduced);
+  }
+
+  public setChatActive(active: boolean): void {
+    this.motionController?.setChatActive(active);
   }
 
   public triggerEntranceAnimation(config: EntranceAnimationConfig): void {

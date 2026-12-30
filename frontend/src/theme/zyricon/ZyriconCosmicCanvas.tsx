@@ -17,6 +17,7 @@ export interface ZyriconCosmicCanvasProps {
   qualityTier?: QualityTier;
   qualityMode?: QualityMode;
   prefersReducedMotion?: boolean;
+  hasChat?: boolean;
   transitionIntent?: TransitionIntent;
   committedTransitionId?: number;
   onCommitTransition?: (intentId: number) => void;
@@ -29,6 +30,7 @@ export const ZyriconCosmicCanvas: React.FC<ZyriconCosmicCanvasProps> = ({
   qualityTier,
   qualityMode,
   prefersReducedMotion = false,
+  hasChat = false,
   transitionIntent,
   committedTransitionId = 0,
   onCommitTransition,
@@ -38,6 +40,7 @@ export const ZyriconCosmicCanvas: React.FC<ZyriconCosmicCanvasProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const engineRef = useRef<CosmicEngine | null>(null);
+  const hasChatRef = useRef(hasChat);
 
   // Failure and fallback state
   const [hasFatalError, setHasFatalError] = useState(false);
@@ -80,6 +83,7 @@ export const ZyriconCosmicCanvas: React.FC<ZyriconCosmicCanvasProps> = ({
         qualityTier,
         qualityMode,
         prefersReducedMotion,
+        isChatActive: hasChatRef.current,
         boundIntentId: transitionIntent?.id,
         onError: handleEngineError,
         onDiagnosticsUpdate,
@@ -104,6 +108,12 @@ export const ZyriconCosmicCanvas: React.FC<ZyriconCosmicCanvasProps> = ({
       engineRef.current = null;
     };
   }, [qualityTier, qualityMode, prefersReducedMotion, hasFatalError, handleEngineError, onDiagnosticsUpdate, transitionIntent?.id]);
+
+  // --- EFFECT 1B: SYNC CHAT SIDE-PARTING WITHOUT RECREATING WEBGL ENGINE ---
+  useEffect(() => {
+    hasChatRef.current = hasChat;
+    engineRef.current?.setChatActive(hasChat);
+  }, [hasChat]);
 
   // --- EFFECT 2: ENTRANCE ANIMATION COORDINATOR ---
   useEffect(() => {

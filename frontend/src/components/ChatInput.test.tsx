@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import ChatInput from './ChatInput'
 
 const {
+  mockUseNavigate,
   mockUseChatStore,
   mockUseAIStore,
   mockUseMessageStore,
@@ -11,12 +12,17 @@ const {
   mockUseTypewriterQueue,
   mockCreateChat,
 } = vi.hoisted(() => ({
+  mockUseNavigate: vi.fn(),
   mockUseChatStore: vi.fn(),
   mockUseAIStore: vi.fn(),
   mockUseMessageStore: vi.fn(),
   mockStreamMessage: vi.fn(),
   mockUseTypewriterQueue: vi.fn(),
   mockCreateChat: vi.fn(),
+}))
+
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => mockUseNavigate,
 }))
 
 vi.mock('../stores/chatStore', () => ({
@@ -1357,7 +1363,9 @@ describe('ChatInput', () => {
 
       // Ensure model indicator is inside the composer container alongside the textarea
       const textarea = screen.getByPlaceholderText('Nhập tin nhắn...')
-      expect(indicator.parentElement).toContainElement(textarea)
+      const dropZone = screen.getByTestId('composer-drop-zone')
+      expect(dropZone).toContainElement(indicator)
+      expect(dropZone).toContainElement(textarea)
 
       // Ensure no duplicate model indicator
       expect(screen.getAllByText('Qwen 3 1.7B')).toHaveLength(1)

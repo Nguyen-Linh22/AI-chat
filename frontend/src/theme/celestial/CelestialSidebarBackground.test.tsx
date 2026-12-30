@@ -3,11 +3,8 @@
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import {
-  CelestialSidebarBackground,
-  CELESTIAL_SIDEBAR_CLOUDS,
-} from './CelestialSidebarBackground';
-import { CELESTIAL_ASSETS } from './celestial.config';
+import { CelestialSidebarBackground } from './CelestialSidebarBackground';
+import { CELESTIAL_ASSETS, CELESTIAL_SIDEBAR_CLOUDS } from './celestial.config';
 
 describe('CelestialSidebarBackground Component Suite (Milestone M3)', () => {
   beforeEach(() => {

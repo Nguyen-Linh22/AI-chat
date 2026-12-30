@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { embedContentMock, queryRawMock } = vi.hoisted(() => ({
+const { embedContentMock, queryRawMock, documentChunkFindFirstMock } = vi.hoisted(() => ({
   embedContentMock: vi.fn(),
-  queryRawMock: vi.fn()
+  queryRawMock: vi.fn(),
+  documentChunkFindFirstMock: vi.fn()
 }))
 
 vi.mock('@google/genai', () => ({
@@ -15,7 +16,10 @@ vi.mock('@google/genai', () => ({
 
 vi.mock('../../src/lib/prisma.js', () => ({
   prisma: {
-    $queryRaw: queryRawMock
+    $queryRaw: queryRawMock,
+    documentChunk: {
+      findFirst: documentChunkFindFirstMock
+    }
   }
 }))
 
@@ -23,12 +27,15 @@ import {
   semanticSearch,
   buildContext,
   filterRelevantChunks,
-  RAG_DISTANCE_THRESHOLD
+  RAG_DISTANCE_THRESHOLD,
+  resetRagAvailabilityCache
 } from '../../src/rag/rag.service.js'
 
 describe('RAG Service - semanticSearch with imageUrl', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    resetRagAvailabilityCache()
+    documentChunkFindFirstMock.mockResolvedValue({ id: 'chunk-ready' })
     embedContentMock.mockResolvedValue({
       embeddings: [
         {
@@ -98,6 +105,16 @@ describe('RAG Service - semanticSearch with imageUrl', () => {
     expect(sqlText).toContain('"imageUrl"')
     expect(sqlText).toContain('"content"')
     expect(sqlText).toContain('"chunkIndex"')
+  })
+
+  it('skips Gemini embedding API call when no READY DocumentChunk exists', async () => {
+    documentChunkFindFirstMock.mockResolvedValueOnce(null)
+
+    const results = await semanticSearch('câu hỏi khi chưa có tài liệu', 3)
+
+    expect(results).toEqual([])
+    expect(embedContentMock).not.toHaveBeenCalled()
+    expect(queryRawMock).not.toHaveBeenCalled()
   })
 })
 

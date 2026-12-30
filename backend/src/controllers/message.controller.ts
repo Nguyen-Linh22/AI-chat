@@ -79,7 +79,8 @@ export const createMessageController = async (
       userId,
       content,
       modelId,
-      abortController.signal
+      abortController.signal,
+      userMessage.id
     )
 
     clearTimeout(timeoutId)

@@ -106,7 +106,7 @@ describe('RegisterPage', () => {
     ).toBeInTheDocument()
 
     expect(
-      screen.getByRole('button', { name: /ng nh.*p/ })
+      screen.getByRole('link', { name: /ng nh.*p/ })
     ).toBeInTheDocument()
   })
 
@@ -351,16 +351,16 @@ describe('RegisterPage', () => {
     expect(postMock).not.toHaveBeenCalled()
   })
 
-  it('navigates to login page when login button is clicked', async () => {
+  it('renders semantic link to login page without duplicate imperative navigation', async () => {
     const user = userEvent.setup()
 
     renderRegisterPage()
 
-    await user.click(
-      screen.getByRole('button', { name: /ng nh.*p/ })
-    )
+    const loginLink = screen.getByRole('link', { name: /ng nh.*p/ })
+    expect(loginLink).toHaveAttribute('href', '/login')
 
-    expect(navigateMock).toHaveBeenCalledWith('/login')
+    await user.click(loginLink)
+    expect(navigateMock).not.toHaveBeenCalled()
   })
 
   describe('Google Authentication Flow', () => {

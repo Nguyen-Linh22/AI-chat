@@ -24,43 +24,43 @@ const MODEL_META: Record<string, ModelVisualMeta> = {
   'ollama-qwen3-1.7b': {
     subtitle: 'Nhanh chóng, cục bộ & riêng tư',
     providerName: 'Ollama',
+    badgeText: 'Cục bộ',
+    badgeColor: 'bg-teal-100 text-teal-800 border border-teal-300 dark:bg-teal-900/50 dark:text-teal-300 dark:border-teal-500/40',
     iconBg: 'bg-white dark:bg-white/95 border border-slate-200/80 dark:border-white/15',
     iconColor: 'text-teal-600 dark:text-teal-300',
-    icon: '❄',
+    icon: 'OL',
     logo: ollamaLogo,
-    fallbackLogo: 'https://zonalogo.com/assets/ollama-logo-png-svg.webp',
     titleColor: 'text-teal-700 dark:text-teal-300',
   },
   'openai-gpt-5-mini': {
     subtitle: 'Thông minh hơn, suy luận sâu sắc',
     providerName: 'OpenAI',
+    badgeText: 'Suy luận',
+    badgeColor: 'bg-slate-100 text-slate-700 border border-slate-300 dark:bg-slate-800 dark:text-slate-200 dark:border-slate-600',
     iconBg: 'bg-white dark:bg-white/95 border border-slate-200/80 dark:border-white/15',
     iconColor: 'text-slate-800 dark:text-white',
-    icon: '◎',
+    icon: 'AI',
     logo: chatgptLogo,
-    fallbackLogo: 'https://zonalogo.com/assets/chatgpt-logo.webp?asset=947',
   },
   'gemini-3.6-flash': {
     subtitle: 'Tốc độ cao, tối ưu sáng tạo đa thể thức',
     providerName: 'Google',
-    badgeText: 'Tạo ưu',
+    badgeText: 'Đa năng',
     badgeColor: 'bg-purple-100 text-purple-700 border border-purple-300 dark:bg-purple-900/60 dark:text-purple-300 dark:border-purple-500/40',
     iconBg: 'bg-white dark:bg-white/95 border border-slate-200/80 dark:border-white/15',
     iconColor: 'text-purple-600 dark:text-purple-300',
-    icon: '✦',
+    icon: 'GM',
     logo: geminiLogo,
-    fallbackLogo: 'https://zonalogo.com/assets/logo-google-gemini.webp?asset=777',
   },
   'groq-gpt-oss-20b': {
     subtitle: 'Mã nguồn mở suy luận siêu tốc LPU',
     providerName: 'Groq',
-    badgeText: 'Sáng',
+    badgeText: 'Siêu tốc',
     badgeColor: 'bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-900/60 dark:text-amber-300 dark:border-amber-500/40',
     iconBg: 'bg-white dark:bg-white/95 border border-slate-200/80 dark:border-white/15',
     iconColor: 'text-orange-600 dark:text-orange-400',
-    icon: '⚡',
+    icon: 'GQ',
     logo: groqLogo,
-    fallbackLogo: 'https://zonalogo.com/assets/groq-logo-png-svg.webp?asset=5226',
   },
 }
 
@@ -70,7 +70,7 @@ function resolveModelMeta(model?: { id?: string; name?: string; provider?: strin
       subtitle: 'Mô hình AI',
       iconBg: 'bg-white dark:bg-white/95 border border-slate-200/80 dark:border-white/15',
       iconColor: 'text-emerald-600 dark:text-emerald-400',
-      icon: '✦',
+      icon: 'AI',
     }
   }
 
@@ -85,13 +85,12 @@ function resolveModelMeta(model?: { id?: string; name?: string; provider?: strin
     return {
       subtitle: model.provider ? `${model.provider} · ${model.model || model.name}` : 'Mô hình Google Gemini',
       providerName: 'Google',
-      badgeText: 'Tạo ưu',
+      badgeText: 'Đa năng',
       badgeColor: 'bg-purple-100 text-purple-700 border border-purple-300 dark:bg-purple-900/60 dark:text-purple-300 dark:border-purple-500/40',
       iconBg: 'bg-white dark:bg-white/95 border border-slate-200/80 dark:border-white/15',
       iconColor: 'text-purple-600 dark:text-purple-300',
-      icon: '✦',
+      icon: 'GM',
       logo: geminiLogo,
-      fallbackLogo: 'https://zonalogo.com/assets/logo-google-gemini.webp?asset=777',
     }
   }
 
@@ -101,9 +100,8 @@ function resolveModelMeta(model?: { id?: string; name?: string; provider?: strin
       providerName: 'OpenAI',
       iconBg: 'bg-white dark:bg-white/95 border border-slate-200/80 dark:border-white/15',
       iconColor: 'text-slate-800 dark:text-white',
-      icon: '◎',
+      icon: 'AI',
       logo: chatgptLogo,
-      fallbackLogo: 'https://zonalogo.com/assets/chatgpt-logo.webp?asset=947',
     }
   }
 
@@ -113,9 +111,8 @@ function resolveModelMeta(model?: { id?: string; name?: string; provider?: strin
       providerName: 'Ollama',
       iconBg: 'bg-white dark:bg-white/95 border border-slate-200/80 dark:border-white/15',
       iconColor: 'text-teal-600 dark:text-teal-300',
-      icon: '❄',
+      icon: 'OL',
       logo: ollamaLogo,
-      fallbackLogo: 'https://zonalogo.com/assets/ollama-logo-png-svg.webp',
       titleColor: 'text-teal-700 dark:text-teal-300',
     }
   }
@@ -124,13 +121,12 @@ function resolveModelMeta(model?: { id?: string; name?: string; provider?: strin
     return {
       subtitle: model.provider ? `${model.provider} · ${model.model || model.name}` : 'Mô hình Groq LPU',
       providerName: 'Groq',
-      badgeText: 'Sáng',
+      badgeText: 'Siêu tốc',
       badgeColor: 'bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-900/60 dark:text-amber-300 dark:border-amber-500/40',
       iconBg: 'bg-white dark:bg-white/95 border border-slate-200/80 dark:border-white/15',
       iconColor: 'text-orange-600 dark:text-orange-400',
-      icon: '⚡',
+      icon: 'GQ',
       logo: groqLogo,
-      fallbackLogo: 'https://zonalogo.com/assets/groq-logo-png-svg.webp?asset=5226',
     }
   }
 
@@ -138,7 +134,7 @@ function resolveModelMeta(model?: { id?: string; name?: string; provider?: strin
     subtitle: model.provider ? `${model.provider} · ${model.model || model.name}` : 'Mô hình AI',
     iconBg: 'bg-white dark:bg-white/95 border border-slate-200/80 dark:border-white/15',
     iconColor: 'text-amber-600 dark:text-indigo-400 zyricon:text-[#C27595]',
-    icon: '✦',
+    icon: 'AI',
   }
 }
 

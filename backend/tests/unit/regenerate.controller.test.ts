@@ -13,6 +13,7 @@ const {
   filterRelevantChunksMock,
   getModelByIdMock,
   createAIProviderMock,
+  getAttachmentContextMock,
   logAiRequestStartMock,
   logAiRequestCompletedMock,
   logAiRequestTimeoutMock,
@@ -39,6 +40,7 @@ const {
   ),
   getModelByIdMock: vi.fn(),
   createAIProviderMock: vi.fn(),
+  getAttachmentContextMock: vi.fn(),
   logAiRequestStartMock: vi.fn(),
   logAiRequestCompletedMock: vi.fn(),
   logAiRequestTimeoutMock: vi.fn(),
@@ -65,7 +67,7 @@ vi.mock('../../src/ai/context/chat.context.js', () => ({
 }))
 
 vi.mock('../../src/ai/prompts/chat.prompt.js', () => ({
-  buildChatPrompt: buildChatPromptMock,
+  buildChatRequest: buildChatPromptMock,
   MAX_AI_CONTEXT_CHARS: 30_000
 }))
 
@@ -82,6 +84,10 @@ vi.mock('../../src/ai/model.registry.js', () => ({
 
 vi.mock('../../src/ai/ai.router.js', () => ({
   createAIProvider: createAIProviderMock
+}))
+
+vi.mock('../../src/services/attachment-context.service.js', () => ({
+  getAttachmentContext: getAttachmentContextMock
 }))
 
 vi.mock('../../src/lib/prisma.js', () => ({
@@ -170,7 +176,13 @@ describe('Regenerate Controller', () => {
       }
     ])
 
-    buildChatContextMock.mockReturnValue('Previous context')
+    buildChatContextMock.mockReturnValue([
+      {
+        role: 'user',
+        content: 'Previous user question'
+      }
+    ])
+    getAttachmentContextMock.mockResolvedValue('')
 
     semanticSearchMock.mockResolvedValue([])
     buildContextMock.mockReturnValue('')
@@ -238,7 +250,12 @@ describe('Regenerate Controller', () => {
 
     expect(buildChatPromptMock).toHaveBeenCalledWith(
       'AI Chat có hỗ trợ nhiều cuộc trò chuyện không?',
-      'Previous context',
+      [
+      {
+        role: 'user',
+        content: 'Previous user question'
+      }
+    ],
       '',
       '[Chunk 0]\nAI Chat hỗ trợ nhiều cuộc trò chuyện.'
     )
@@ -299,7 +316,12 @@ describe('Regenerate Controller', () => {
 
     expect(buildChatPromptMock).toHaveBeenCalledWith(
       'AI Chat có hỗ trợ nhiều cuộc trò chuyện không?',
-      'Previous context',
+      [
+      {
+        role: 'user',
+        content: 'Previous user question'
+      }
+    ],
       '',
       ''
     )
@@ -328,7 +350,12 @@ describe('Regenerate Controller', () => {
     expect(buildContextMock).not.toHaveBeenCalled()
     expect(buildChatPromptMock).toHaveBeenCalledWith(
       'AI Chat có hỗ trợ nhiều cuộc trò chuyện không?',
-      'Previous context',
+      [
+      {
+        role: 'user',
+        content: 'Previous user question'
+      }
+    ],
       '',
       ''
     )
@@ -361,7 +388,12 @@ describe('Regenerate Controller', () => {
     expect(buildContextMock).toHaveBeenCalledWith([mixedResults[0]])
     expect(buildChatPromptMock).toHaveBeenCalledWith(
       'AI Chat có hỗ trợ nhiều cuộc trò chuyện không?',
-      'Previous context',
+      [
+      {
+        role: 'user',
+        content: 'Previous user question'
+      }
+    ],
       '',
       '[Chunk 0]\nAI Chat hỗ trợ nhiều cuộc trò chuyện.'
     )
@@ -394,7 +426,12 @@ describe('Regenerate Controller', () => {
 
     expect(buildChatPromptMock).toHaveBeenCalledWith(
       'AI Chat có hỗ trợ nhiều cuộc trò chuyện không?',
-      'Previous context',
+      [
+      {
+        role: 'user',
+        content: 'Previous user question'
+      }
+    ],
       '',
       ''
     )
@@ -440,7 +477,12 @@ describe('Regenerate Controller', () => {
 
     expect(buildChatPromptMock).toHaveBeenCalledWith(
       'Hi',
-      'Previous context',
+      [
+      {
+        role: 'user',
+        content: 'Previous user question'
+      }
+    ],
       '',
       ''
     )
@@ -577,5 +619,55 @@ describe('Regenerate Controller', () => {
 
     expect(resEndMock).toHaveBeenCalled()
     errorSpy.mockRestore()
+  })
+
+  it('passes beforeCreatedAt to getChatHistory and includes attachment context from previous user message', async () => {
+    getAttachmentContextMock.mockResolvedValueOnce('Tên file: report.pdf\nNội dung file:\nDoanh thu Q4')
+
+    const req = createMockReq()
+    const res = createMockRes()
+
+    await regenerateMessage(req, res)
+
+    expect(getChatHistoryMock).toHaveBeenCalledWith(
+      'chat-id',
+      'user-id',
+      20,
+      { beforeCreatedAt: new Date('2026-01-01T09:59:00Z') }
+    )
+    expect(getAttachmentContextMock).toHaveBeenCalledWith('user-message-id', 'user-id')
+    expect(buildChatPromptMock).toHaveBeenCalledWith(
+      'AI Chat có hỗ trợ nhiều cuộc trò chuyện không?',
+      [
+      {
+        role: 'user',
+        content: 'Previous user question'
+      }
+    ],
+      'Tên file: report.pdf\nNội dung file:\nDoanh thu Q4',
+      ''
+    )
+  })
+
+  it('returns 400 when selected model is unavailable without calling AI provider', async () => {
+    getModelByIdMock.mockReturnValue({
+      id: 'openai-gpt-5-mini',
+      name: 'GPT-5 Mini',
+      provider: 'openai',
+      model: 'gpt-5-mini',
+      available: false,
+      disabledReason: 'Chưa cấu hình OpenAI API key'
+    })
+
+    const req = createMockReq({ body: { modelId: 'openai-gpt-5-mini' } })
+    const res = createMockRes()
+
+    await regenerateMessage(req, res)
+
+    expect(resStatusMock).toHaveBeenCalledWith(400)
+    expect(resJsonMock).toHaveBeenCalledWith({
+      message: 'Chưa cấu hình OpenAI API key'
+    })
+    expect(createAIProviderMock).not.toHaveBeenCalled()
   })
 })
