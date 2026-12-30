@@ -9,10 +9,15 @@ import {
   authenticateWithGoogle,
   GOOGLE_ACCOUNT_CONFLICT_ERROR
 } from '../../src/services/google-auth.service.js'
-import { googleAuth } from '../../src/controllers/auth.controller.js'
+import {
+  googleAuth,
+  googleAuthStart,
+  googleAuthCallback
+} from '../../src/controllers/auth.controller.js'
 import { loginUser, registerUser } from '../../src/services/auth.service.js'
 import { googleAuthSchema } from '../../src/validators/auth.validator.js'
 import { validate } from '../../src/middlewares/validate.middleware.js'
+import { GOOGLE_OAUTH_TX_COOKIE_NAME } from '../../src/config/cookie.config.js'
 
 const {
   prismaUserFindUniqueMock,
@@ -20,14 +25,26 @@ const {
   prismaUserFindManyMock,
   prismaUserCreateMock,
   prismaUserUpdateMock,
-  verifyIdTokenMock
+  verifyIdTokenMock,
+  getTokenMock,
+  generateAuthUrlMock
 } = vi.hoisted(() => ({
   prismaUserFindUniqueMock: vi.fn(),
   prismaUserFindFirstMock: vi.fn(),
   prismaUserFindManyMock: vi.fn(),
   prismaUserCreateMock: vi.fn(),
   prismaUserUpdateMock: vi.fn(),
-  verifyIdTokenMock: vi.fn()
+  verifyIdTokenMock: vi.fn(),
+  getTokenMock: vi.fn(),
+  generateAuthUrlMock: vi.fn((opts: Record<string, string>) => {
+    const params = new URLSearchParams({
+      response_type: 'code',
+      state: opts.state,
+      code_challenge: opts.code_challenge,
+      code_challenge_method: opts.code_challenge_method,
+    })
+    return `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`
+  })
 }))
 
 vi.mock('../../src/lib/prisma.js', () => ({
@@ -44,8 +61,14 @@ vi.mock('../../src/lib/prisma.js', () => ({
 
 vi.mock('google-auth-library', () => {
   return {
+    CodeChallengeMethod: {
+      Plain: 'plain',
+      S256: 'S256'
+    },
     OAuth2Client: class {
       verifyIdToken = verifyIdTokenMock
+      getToken = getTokenMock
+      generateAuthUrl = generateAuthUrlMock
     }
   }
 })
@@ -624,6 +647,157 @@ describe('Google Authentication End-to-End Unit Suite', () => {
 
       expect(prismaUserUpdateMock).not.toHaveBeenCalled()
       expect(prismaUserCreateMock).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('5. OAuth 2.0 Authorization Code + PKCE Redirect Flow (Adblock/Cốc Cốc Safe)', () => {
+    const buildOAuthApp = () => {
+      const app = express()
+      app.use(cookieParser())
+      app.get('/api/auth/google/start', googleAuthStart)
+      app.get('/api/auth/google/callback', googleAuthCallback)
+      return app
+    }
+
+    beforeEach(() => {
+      process.env.GOOGLE_CLIENT_SECRET = 'test-google-client-secret'
+      process.env.FRONTEND_URL = 'https://ai-chat-plum-gamma.vercel.app'
+    })
+
+    it('GET /api/auth/google/start sets HttpOnly PKCE/state cookie and redirects to accounts.google.com/o/oauth2/v2/auth', async () => {
+      const app = buildOAuthApp()
+      const res = await request(app).get('/api/auth/google/start?from=register')
+
+      expect(res.status).toBe(302)
+      expect(res.headers.location).toContain('https://accounts.google.com/o/oauth2/v2/auth')
+      expect(res.headers.location).toContain('code_challenge_method=S256')
+
+      const cookies = res.headers['set-cookie'] as unknown as string[]
+      const txCookie = cookies.find((c) => c.startsWith(`${GOOGLE_OAUTH_TX_COOKIE_NAME}=`))
+      expect(txCookie).toBeDefined()
+      expect(txCookie).toContain('HttpOnly')
+      expect(txCookie).toContain('Path=/api/auth/google/callback')
+      expect(txCookie).toMatch(/SameSite=Lax/i)
+    })
+
+    it('GET /api/auth/google/start redirects safely to frontend with google_error=not_configured when secret is missing', async () => {
+      delete process.env.GOOGLE_CLIENT_SECRET
+      const app = buildOAuthApp()
+      const res = await request(app).get('/api/auth/google/start?from=register')
+
+      expect(res.status).toBe(302)
+      expect(res.headers.location).toBe(
+        'https://ai-chat-plum-gamma.vercel.app/register?google_error=not_configured'
+      )
+    })
+
+    it('GET /api/auth/google/callback rejects mismatched CSRF state and clears tx cookie', async () => {
+      const app = buildOAuthApp()
+      const tx = encodeURIComponent(
+        JSON.stringify({ state: 'expected-state', codeVerifier: 'verifier-123', returnTo: '/login' })
+      )
+
+      const res = await request(app)
+        .get('/api/auth/google/callback?code=auth-code&state=wrong-state')
+        .set('Cookie', [`${GOOGLE_OAUTH_TX_COOKIE_NAME}=${tx}`])
+
+      expect(res.status).toBe(302)
+      expect(res.headers.location).toBe(
+        'https://ai-chat-plum-gamma.vercel.app/login?google_error=invalid_state'
+      )
+      expect(getTokenMock).not.toHaveBeenCalled()
+    })
+
+    it('GET /api/auth/google/callback handles user cancellation cleanly', async () => {
+      const app = buildOAuthApp()
+      const tx = encodeURIComponent(
+        JSON.stringify({ state: 'state-1', codeVerifier: 'verifier-1', returnTo: '/register' })
+      )
+
+      const res = await request(app)
+        .get('/api/auth/google/callback?error=access_denied')
+        .set('Cookie', [`${GOOGLE_OAUTH_TX_COOKIE_NAME}=${tx}`])
+
+      expect(res.status).toBe(302)
+      expect(res.headers.location).toBe(
+        'https://ai-chat-plum-gamma.vercel.app/register?google_error=cancelled'
+      )
+    })
+
+    it('GET /api/auth/google/callback exchanges code+PKCE, sets HttpOnly session token cookie, and redirects to /chat', async () => {
+      getTokenMock.mockResolvedValueOnce({
+        tokens: { id_token: 'exchanged-google-id-token' }
+      })
+      verifyIdTokenMock.mockResolvedValueOnce({
+        getPayload: () => ({
+          sub: 'oauth-redirect-sub',
+          email: 'coccoc-user@example.com',
+          email_verified: true,
+          aud: MOCK_CLIENT_ID
+        })
+      })
+      prismaUserFindUniqueMock.mockResolvedValueOnce({
+        id: 'coccoc-user-id',
+        email: 'coccoc-user@example.com',
+        createdAt: new Date('2026-06-01'),
+        tokenVersion: 0
+      })
+
+      const app = buildOAuthApp()
+      const tx = encodeURIComponent(
+        JSON.stringify({ state: 'valid-state-xyz', codeVerifier: 'pkce-verifier-xyz', returnTo: '/login' })
+      )
+
+      const res = await request(app)
+        .get('/api/auth/google/callback?code=valid-auth-code&state=valid-state-xyz')
+        .set('Cookie', [`${GOOGLE_OAUTH_TX_COOKIE_NAME}=${tx}`])
+
+      expect(res.status).toBe(302)
+      expect(res.headers.location).toBe('https://ai-chat-plum-gamma.vercel.app/chat')
+      expect(getTokenMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          code: 'valid-auth-code',
+          codeVerifier: 'pkce-verifier-xyz'
+        })
+      )
+
+      const cookies = res.headers['set-cookie'] as unknown as string[]
+      const tokenCookie = cookies.find((c) => c.startsWith('token='))
+      expect(tokenCookie).toBeDefined()
+      expect(tokenCookie).toContain('HttpOnly')
+    })
+
+    it('GET /api/auth/google/callback redirects with google_error=conflict on password account email collision', async () => {
+      getTokenMock.mockResolvedValueOnce({
+        tokens: { id_token: 'conflict-id-token' }
+      })
+      verifyIdTokenMock.mockResolvedValueOnce({
+        getPayload: () => ({
+          sub: 'oauth-conflict-sub',
+          email: 'existing-local@example.com',
+          email_verified: true,
+          aud: MOCK_CLIENT_ID
+        })
+      })
+      prismaUserFindUniqueMock.mockResolvedValueOnce(null)
+      prismaUserFindFirstMock.mockResolvedValueOnce({
+        id: 'local-id',
+        googleId: null
+      })
+
+      const app = buildOAuthApp()
+      const tx = encodeURIComponent(
+        JSON.stringify({ state: 'state-conflict', codeVerifier: 'pkce-v', returnTo: '/login' })
+      )
+
+      const res = await request(app)
+        .get('/api/auth/google/callback?code=code-conflict&state=state-conflict')
+        .set('Cookie', [`${GOOGLE_OAUTH_TX_COOKIE_NAME}=${tx}`])
+
+      expect(res.status).toBe(302)
+      expect(res.headers.location).toBe(
+        'https://ai-chat-plum-gamma.vercel.app/login?google_error=conflict'
+      )
     })
   })
 })

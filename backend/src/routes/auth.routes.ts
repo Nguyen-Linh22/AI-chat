@@ -4,7 +4,9 @@ import {
   login,
   me,
   logout,
-  googleAuth
+  googleAuth,
+  googleAuthStart,
+  googleAuthCallback
 } from '../controllers/auth.controller.js'
 import { validate } from '../middlewares/validate.middleware.js'
 import {
@@ -37,6 +39,18 @@ router.post(
   authRateLimiter,
   validate(googleAuthSchema),
   googleAuth
+)
+
+router.get(
+  '/google/start',
+  authRateLimiter,
+  googleAuthStart
+)
+
+router.get(
+  '/google/callback',
+  authRateLimiter,
+  googleAuthCallback
 )
 
 router.get(

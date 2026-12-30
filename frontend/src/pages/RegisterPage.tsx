@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AuthAlert } from '../components/auth/AuthAlert'
 import {
   GoogleAuthButton,
@@ -9,18 +9,10 @@ import {
 import { PasswordStrengthMeter } from '../components/auth/PasswordStrengthMeter'
 import '../components/auth/LoginFormDesign.css'
 import { apiClient } from '../services/apiClient'
-import { loginWithGoogle } from '../services/authService'
 import {
-  getGoogleClientId,
-  loadGoogleScript,
-  initGoogleIdentityServices,
-  renderGoogleButton,
-  registerGoogleCredentialCallback,
+  getGoogleOAuthErrorMessage,
+  startGoogleOAuthRedirect,
 } from '../services/googleAuth'
-import { getChats } from '../services/chatService'
-import { useAuthStore } from '../stores/authStore'
-import { useChatStore } from '../stores/chatStore'
-import { useMessageStore } from '../stores/messageStore'
 import {
   PASSWORD_MIN_LENGTH,
   focusField,
@@ -32,10 +24,7 @@ import {
 
 function RegisterPage() {
   const navigate = useNavigate()
-
-  const setUser = useAuthStore((state) => state.setUser)
-  const setChats = useChatStore((state) => state.setChats)
-  const setCurrentChatId = useChatStore((state) => state.setCurrentChatId)
+  const [searchParams, setSearchParams] = useSearchParams()
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -54,16 +43,14 @@ function RegisterPage() {
     confirmPassword: false,
   })
   const [submitted, setSubmitted] = useState(false)
-  const [serverError, setServerError] = useState('')
+  const [serverError, setServerError] = useState(() => {
+    return getGoogleOAuthErrorMessage(searchParams.get('google_error')) || ''
+  })
   const [loading, setLoading] = useState(false)
   const [googleStatus, setGoogleStatus] = useState<GoogleAuthButtonStatus>('idle')
-  const [googleReady, setGoogleReady] = useState(false)
   const [isShaking, setIsShaking] = useState(false)
   const summaryRef = useRef<HTMLDivElement>(null)
-  const googleButtonRef = useRef<HTMLDivElement>(null)
-  const isMountedRef = useRef(true)
 
-  const googleClientId = getGoogleClientId()
   const googleLoading = googleStatus !== 'idle'
 
   const emailError = validateEmail(email)
@@ -138,90 +125,20 @@ function RegisterPage() {
     }
   }
 
-  const handleGoogleCredential = useCallback(
-    async (credential: string) => {
-      if (!isMountedRef.current) return
-      try {
-        setGoogleStatus('busy')
-        setServerError('')
-
-        const data = await loginWithGoogle(credential)
-        if (!isMountedRef.current) return
-
-        setUser(data.user)
-
-        useMessageStore.getState().clearAll()
-
-        const chats = await getChats()
-        if (!isMountedRef.current) return
-        setChats(chats)
-        setCurrentChatId?.(null)
-
-        setGoogleStatus('ok')
-        const prefersReducedMotion =
-          typeof window !== 'undefined' &&
-          typeof window.matchMedia === 'function' &&
-          window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        if (!prefersReducedMotion) {
-          await new Promise((resolve) => window.setTimeout(resolve, 550))
-        }
-        if (!isMountedRef.current) return
-
-        navigate('/chat')
-      } catch (err: any) {
-        if (!isMountedRef.current) return
-        setGoogleStatus('idle')
-        setServerError(err.message || 'Đăng ký Google thất bại')
-        triggerShake()
-      }
-    },
-    [navigate, setChats, setCurrentChatId, setUser]
-  )
-
+  // Xóa query param google_error sau khi đã hiển thị để F5 không lặp lại lỗi cũ
   useEffect(() => {
-    isMountedRef.current = true
-    if (!googleClientId) return
+    if (!searchParams.has('google_error')) return
+    const nextParams = new URLSearchParams(searchParams)
+    nextParams.delete('google_error')
+    setSearchParams(nextParams, { replace: true })
+  }, [searchParams, setSearchParams])
 
-    const unregister = registerGoogleCredentialCallback(async (response) => {
-      if (!isMountedRef.current) return
-      if (response?.credential) {
-        await handleGoogleCredential(response.credential)
-      } else {
-        setServerError('Không nhận được token xác thực từ Google. Vui lòng thử lại.')
-        triggerShake()
-      }
-    })
-
-    loadGoogleScript()
-      .then(() => {
-        if (!isMountedRef.current || !googleButtonRef.current) return
-
-        initGoogleIdentityServices({
-          clientId: googleClientId,
-        })
-
-        const measuredWidth = googleButtonRef.current.clientWidth || 312
-        renderGoogleButton(googleButtonRef.current, {
-          theme: 'filled_black',
-          size: 'large',
-          text: 'signup_with',
-          shape: 'pill',
-          locale: 'en',
-          width: Math.max(200, Math.min(400, Math.round(measuredWidth))),
-        })
-        setGoogleReady(true)
-      })
-      .catch(() => {
-        if (!isMountedRef.current) return
-        setGoogleReady(false)
-        setServerError('Không thể tải dịch vụ xác thực Google. Vui lòng thử lại sau.')
-      })
-
-    return () => {
-      isMountedRef.current = false
-      unregister()
-    }
-  }, [googleClientId, handleGoogleCredential])
+  const handleGoogleSignUp = () => {
+    if (loading || googleLoading) return
+    setServerError('')
+    setGoogleStatus('busy')
+    startGoogleOAuthRedirect('register')
+  }
 
   // Đồng bộ màu nền #212121 lên body để tránh khoảng hở / viền khi zoom hoặc overscroll
   useEffect(() => {
@@ -436,16 +353,13 @@ function RegisterPage() {
                 {loading ? 'Đang đăng ký...' : 'Create Account'}
               </button>
 
-              {/* Official Google Identity Services Button with Animated Auth States */}
-              {googleClientId && (
-                <GoogleAuthButton
-                  status={googleStatus}
-                  ready={googleReady}
-                  disabled={loading}
-                  idleLabel="Sign up with Google"
-                  gisContainerRef={googleButtonRef}
-                />
-              )}
+              {/* Native Google OAuth 2.0 Redirect Button (adblock & Cốc Cốc safe) */}
+              <GoogleAuthButton
+                status={googleStatus}
+                disabled={loading}
+                idleLabel="Sign up with Google"
+                onClick={handleGoogleSignUp}
+              />
 
               {/* Footer with Login Navigation */}
               <p className="footer">
