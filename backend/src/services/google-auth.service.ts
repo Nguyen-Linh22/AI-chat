@@ -1,7 +1,8 @@
-import { OAuth2Client } from 'google-auth-library'
+import crypto from 'node:crypto'
+import { CodeChallengeMethod, OAuth2Client } from 'google-auth-library'
 import { prisma } from '../lib/prisma.js'
 import { createAccessToken } from './auth.service.js'
-import { getGoogleClientId } from '../config/auth.config.js'
+import { getGoogleClientId, getGoogleClientSecret } from '../config/auth.config.js'
 
 export interface VerifiedGoogleClaims {
   sub: string
@@ -218,4 +219,82 @@ export const authenticateWithGoogle = async (
     }
     throw error
   }
+}
+
+export interface GoogleOAuthStartResult {
+  url: string
+  state: string
+  codeVerifier: string
+}
+
+/**
+ * Tạo URL điều hướng Google OAuth 2.0 Authorization Code kèm CSRF state và PKCE (S256).
+ * Không phụ thuộc vào accounts.google.com/gsi/* nên không bị Adblock/Cốc Cốc chặn.
+ */
+export const createGoogleOAuthAuthorizationUrl = (
+  redirectUri: string,
+  customClient?: OAuth2Client
+): GoogleOAuthStartResult => {
+  const clientId = getGoogleClientId()
+  const clientSecret = getGoogleClientSecret()
+
+  if (!clientId || !clientSecret) {
+    throw new Error('GOOGLE_OAUTH_NOT_CONFIGURED')
+  }
+
+  const state = crypto.randomBytes(32).toString('base64url')
+  const codeVerifier = crypto.randomBytes(32).toString('base64url')
+  const codeChallenge = crypto
+    .createHash('sha256')
+    .update(codeVerifier)
+    .digest('base64url')
+
+  const client = customClient || new OAuth2Client(clientId, clientSecret, redirectUri)
+  const url = client.generateAuthUrl({
+    access_type: 'online',
+    scope: ['openid', 'email', 'profile'],
+    state,
+    prompt: 'select_account',
+    code_challenge: codeChallenge,
+    code_challenge_method: CodeChallengeMethod.S256
+  })
+
+  return { url, state, codeVerifier }
+}
+
+/**
+ * Đổi authorization code + PKCE codeVerifier lấy Google ID token và xác thực người dùng.
+ */
+export const exchangeGoogleAuthorizationCode = async (
+  code: string,
+  codeVerifier: string,
+  redirectUri: string,
+  customClient?: OAuth2Client
+): Promise<GoogleAuthResult> => {
+  const clientId = getGoogleClientId()
+  const clientSecret = getGoogleClientSecret()
+
+  if (!clientId || !clientSecret) {
+    throw new Error('GOOGLE_OAUTH_NOT_CONFIGURED')
+  }
+
+  const client = customClient || new OAuth2Client(clientId, clientSecret, redirectUri)
+
+  let idToken: string | null | undefined
+  try {
+    const { tokens } = await client.getToken({
+      code,
+      codeVerifier,
+      redirect_uri: redirectUri
+    })
+    idToken = tokens?.id_token
+  } catch {
+    throw new Error('Không thể đổi mã xác thực với Google')
+  }
+
+  if (!idToken || typeof idToken !== 'string') {
+    throw new Error('Google không trả về ID Token hợp lệ')
+  }
+
+  return authenticateWithGoogle(idToken, clientId, client)
 }

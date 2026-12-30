@@ -73,3 +73,21 @@ export const getAuthClearCookieOptions = (): CookieOptions => {
     path: '/'
   }
 }
+
+export const GOOGLE_OAUTH_TX_COOKIE_NAME = 'google_oauth_tx'
+export const GOOGLE_OAUTH_TX_MAX_AGE_MS = 10 * 60 * 1000
+
+export const getGoogleOAuthTxCookieOptions = (): CookieOptions => ({
+  httpOnly: true,
+  secure: isProduction(),
+  sameSite: 'lax',
+  path: '/api/auth/google/callback',
+  maxAge: GOOGLE_OAUTH_TX_MAX_AGE_MS
+})
+
+export const getGoogleOAuthTxClearCookieOptions = (): CookieOptions => ({
+  httpOnly: true,
+  secure: isProduction(),
+  sameSite: 'lax',
+  path: '/api/auth/google/callback'
+})

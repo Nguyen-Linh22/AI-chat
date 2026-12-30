@@ -1,18 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 
 export type GoogleAuthButtonStatus = 'idle' | 'busy' | 'ok'
 
 interface GoogleAuthButtonProps {
   status: GoogleAuthButtonStatus
-  ready?: boolean
   disabled?: boolean
-  pressed?: boolean
   idleLabel: string
   busyLabel?: string
   successLabel?: string
   liveBusyText?: string
   liveSuccessText?: string
-  gisContainerRef: RefObject<HTMLDivElement | null>
+  onClick: () => void
 }
 
 const prefersReducedMotion = (): boolean =>
@@ -22,15 +20,13 @@ const prefersReducedMotion = (): boolean =>
 
 export function GoogleAuthButton({
   status,
-  ready = true,
   disabled = false,
-  pressed = false,
   idleLabel,
   busyLabel = 'Connecting…',
   successLabel = 'Signed in',
   liveBusyText = 'Connecting to Google',
   liveSuccessText = 'Signed in with Google',
-  gisContainerRef,
+  onClick,
 }: GoogleAuthButtonProps) {
   const labelRef = useRef<HTMLSpanElement>(null)
   const idleSpanRef = useRef<HTMLSpanElement>(null)
@@ -40,8 +36,7 @@ export function GoogleAuthButton({
 
   const isBusy = status === 'busy'
   const isOk = status === 'ok'
-  const isInteractive = ready && !disabled && !isBusy && !isOk
-  const showGsiButton = ready && !isBusy && !isOk
+  const isDisabled = disabled || isBusy || isOk
 
   // Smoothly animate label container width between idle / busy / ok labels (Prompt #401)
   useLayoutEffect(() => {
@@ -64,7 +59,6 @@ export function GoogleAuthButton({
     prevStatusRef.current = status
 
     if (prevStatus === 'idle' && status !== 'idle') {
-      // Lock starting width before switching so CSS springs from idle width to target width
       fit(0)
       void labelEl.offsetWidth
       fit(indexByStatus[status])
@@ -89,26 +83,13 @@ export function GoogleAuthButton({
     fit(indexByStatus[status])
   }, [status, idleLabel, busyLabel, successLabel])
 
-  // Keep GIS iframe unfocusable via inert when button is disabled or authenticating
-  useEffect(() => {
-    const overlay = gisContainerRef.current
-    if (!overlay) return
-    if (isInteractive) {
-      overlay.removeAttribute('inert')
-    } else {
-      overlay.setAttribute('inert', '')
-    }
-  }, [gisContainerRef, isInteractive])
-
   const liveMessage = isBusy ? liveBusyText : isOk ? liveSuccessText : ''
 
   const wrapClasses = [
     'google-auth-wrap',
-    showGsiButton ? 'is-gsi-visible' : '',
     isBusy ? 'is-busy' : '',
     isOk ? 'is-ok' : '',
-    disabled || !ready ? 'is-disabled' : '',
-    pressed && isInteractive ? 'is-pressed' : '',
+    disabled ? 'is-disabled' : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -127,9 +108,16 @@ export function GoogleAuthButton({
       data-status={status}
       aria-busy={isBusy || undefined}
     >
-      {/* Visual button layer for loading/busy/success states (Prompt #401) */}
-      <div className={btnClasses} aria-hidden="true">
-        <span className="google-auth-ic">
+      <button
+        type="button"
+        data-testid="google-signin-button"
+        className={btnClasses}
+        disabled={isDisabled}
+        aria-busy={isBusy || undefined}
+        aria-label={idleLabel}
+        onClick={onClick}
+      >
+        <span className="google-auth-ic" aria-hidden="true">
           <svg className="google-auth-g" viewBox="0 0 48 48">
             <path
               fill="#EA4335"
@@ -164,22 +152,14 @@ export function GoogleAuthButton({
           <span ref={idleSpanRef} className="s0">
             {idleLabel}
           </span>
-          <span ref={busySpanRef} className="s1">
+          <span ref={busySpanRef} className="s1" aria-hidden={!isBusy || undefined}>
             {busyLabel}
           </span>
-          <span ref={okSpanRef} className="s2">
+          <span ref={okSpanRef} className="s2" aria-hidden={!isOk || undefined}>
             {successLabel}
           </span>
         </span>
-      </div>
-
-      {/* Visible official Google Identity Services button (must stay opacity: 1 for IOv2/FedCM) */}
-      <div
-        ref={gisContainerRef}
-        data-testid="google-signin-button"
-        className="google-auth-gsi-overlay"
-        aria-hidden={!isInteractive || undefined}
-      />
+      </button>
 
       {/* Screen reader status announcements */}
       <p className="google-auth-live" role="status" aria-live="polite">

@@ -20,8 +20,26 @@ export const JWT_EXPIRES_IN: NonNullable<SignOptions['expiresIn']> =
   (process.env.JWT_EXPIRES_IN as NonNullable<SignOptions['expiresIn']>) || '7d'
 
 /**
- * Google Client ID được cấu hình trên server để xác thực audience trong Google ID Token.
+ * Google Client ID được cấu hình trên server để xác thực audience trong Google ID Token
+ * và khởi tạo luồng OAuth 2.0 Authorization Code.
  */
 export const getGoogleClientId = (): string | undefined => {
-  return process.env.GOOGLE_CLIENT_ID
+  const val = process.env.GOOGLE_CLIENT_ID?.trim()
+  return val || undefined
+}
+
+/**
+ * Google Client Secret dùng để đổi authorization code lấy ID token ở backend.
+ */
+export const getGoogleClientSecret = (): string | undefined => {
+  const val = process.env.GOOGLE_CLIENT_SECRET?.trim()
+  return val || undefined
+}
+
+/**
+ * Redirect URI tùy chọn cho Google OAuth callback (nếu không đặt sẽ tự suy ra từ host của request).
+ */
+export const getGoogleRedirectUri = (): string | undefined => {
+  const val = process.env.GOOGLE_REDIRECT_URI?.trim()
+  return val || undefined
 }

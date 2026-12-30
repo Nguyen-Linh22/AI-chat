@@ -2,8 +2,7 @@ import { describe, expect, it, beforeEach, vi } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
-import { useMessageStore } from '../stores/messageStore'
-import { resetGoogleAuthStateForTesting } from '../services/googleAuth'
+import * as googleAuth from '../services/googleAuth'
 import LoginPage from './LoginPage'
 
 const {
@@ -63,9 +62,9 @@ vi.mock('react-router-dom', async () => {
   }
 })
 
-function renderLoginPage() {
+function renderLoginPage(initialEntry = '/login') {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <LoginPage />
     </MemoryRouter>
   )
@@ -357,218 +356,41 @@ describe('LoginPage', () => {
     ).toHaveAttribute('aria-pressed', 'true')
   })
 
-  describe('Google Authentication Flow', () => {
-    let mockInitialize: ReturnType<typeof vi.fn>
-    let mockRenderButton: ReturnType<typeof vi.fn>
-
-    beforeEach(() => {
-      mockInitialize = vi.fn()
-      mockRenderButton = vi.fn().mockImplementation((container: HTMLElement) => {
-        container.innerHTML = '<button aria-label="Tiếp tục bằng tài khoản Google">Google</button>'
-      })
-
-      window.google = {
-        accounts: {
-          id: {
-            initialize: mockInitialize,
-            prompt: vi.fn(),
-            renderButton: mockRenderButton,
-            disableAutoSelect: vi.fn(),
-            cancel: vi.fn(),
-            revoke: vi.fn(),
-          },
-        },
-      }
-
-      resetGoogleAuthStateForTesting()
-      vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-client-id.apps.googleusercontent.com')
-    })
-
-    it('renders Google sign-in container and calls renderButton with GIS config', async () => {
-      renderLoginPage()
-      await waitFor(() => {
-        expect(mockInitialize).toHaveBeenCalledWith(
-          expect.objectContaining({
-            client_id: 'test-client-id.apps.googleusercontent.com',
-            callback: expect.any(Function),
-          })
-        )
-        expect(mockRenderButton).toHaveBeenCalledWith(
-          expect.any(HTMLElement),
-          expect.objectContaining({
-            type: 'standard',
-            theme: 'filled_black',
-            size: 'large',
-            text: 'continue_with',
-          })
-        )
-      })
-      expect(screen.getByTestId('google-signin-button')).toBeInTheDocument()
-    })
-
-    it('does not call initialize multiple times when re-rendered or remounted with same client ID', async () => {
-      const { unmount } = renderLoginPage()
-      await waitFor(() => {
-        expect(mockInitialize).toHaveBeenCalledTimes(1)
-      })
-
-      unmount()
-      renderLoginPage()
-      await waitFor(() => {
-        expect(mockRenderButton).toHaveBeenCalledTimes(2)
-      })
-      expect(mockInitialize).toHaveBeenCalledTimes(1)
-    })
-
-    it('completes successful Google login: sends credential, sets user, clears messages, loads chats, and redirects', async () => {
-      const clearAllSpy = vi.spyOn(useMessageStore.getState(), 'clearAll')
-
-      let capturedCallback: ((response: { credential?: string }) => Promise<void>) | null = null
-      mockInitialize.mockImplementation((opts: any) => {
-        capturedCallback = opts.callback
-      })
-
-      postMock.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({
-          message: 'Đăng nhập Google thành công',
-          user: {
-            id: 'google-user-uuid',
-            email: 'googleuser@example.com',
-            createdAt: '2026-06-01T00:00:00.000Z',
-          },
-        }),
-      })
-
-      getChatsMock.mockResolvedValueOnce([{ id: 'chat-1', title: 'Chat cũ' }])
+  describe('Google Authentication Flow (OAuth 2.0 Redirect)', () => {
+    it('renders clickable native Google button and redirects to backend OAuth start on click', async () => {
+      const user = userEvent.setup()
+      const redirectSpy = vi
+        .spyOn(googleAuth, 'startGoogleOAuthRedirect')
+        .mockImplementation(() => {})
 
       renderLoginPage()
-      await waitFor(() => {
-        expect(mockInitialize).toHaveBeenCalled()
-      })
 
-      expect(capturedCallback).toBeTypeOf('function')
+      const googleBtn = screen.getByTestId('google-signin-button')
+      expect(googleBtn.tagName).toBe('BUTTON')
+      expect(googleBtn).not.toBeDisabled()
 
-      await capturedCallback!({ credential: 'mocked-jwt-id-token' })
+      await user.click(googleBtn)
 
-      await waitFor(() => {
-        expect(postMock).toHaveBeenCalledWith('/api/auth/google', {
-          credential: 'mocked-jwt-id-token',
-        })
-        expect(setUserMock).toHaveBeenCalledWith({
-          id: 'google-user-uuid',
-          email: 'googleuser@example.com',
-          createdAt: '2026-06-01T00:00:00.000Z',
-        })
-        expect(clearAllSpy).toHaveBeenCalled()
-        expect(getChatsMock).toHaveBeenCalled()
-        expect(setChatsMock).toHaveBeenCalledWith([{ id: 'chat-1', title: 'Chat cũ' }])
-        expect(setCurrentChatIdMock).toHaveBeenCalledWith(null)
-        expect(navigateMock).toHaveBeenCalledWith('/chat')
-      })
+      expect(redirectSpy).toHaveBeenCalledWith('login')
+      expect(googleBtn).toBeDisabled()
+      redirectSpy.mockRestore()
     })
 
-    it('surfaces safe conflict error (409) when email already registered with password', async () => {
-      let capturedCallback: ((response: { credential?: string }) => Promise<void>) | null = null
-      mockInitialize.mockImplementation((opts: any) => {
-        capturedCallback = opts.callback
-      })
-
-      postMock.mockResolvedValueOnce({
-        ok: false,
-        json: async () => ({
-          message:
-            'Email này đã được đăng ký bằng mật khẩu. Vui lòng đăng nhập bằng mật khẩu hiện tại (tính năng liên kết tài khoản hiện chưa khả dụng).',
-        }),
-      })
-
-      renderLoginPage()
-      await waitFor(() => {
-        expect(mockInitialize).toHaveBeenCalled()
-      })
-
-      await capturedCallback!({ credential: 'conflict-id-token' })
+    it('surfaces safe conflict error when redirected back with ?google_error=conflict', async () => {
+      renderLoginPage('/login?google_error=conflict')
 
       expect(
         await screen.findByText(/Email này đã được đăng ký bằng mật khẩu/i)
       ).toBeInTheDocument()
-      expect(setUserMock).not.toHaveBeenCalled()
-      expect(navigateMock).not.toHaveBeenCalled()
-    })
-
-    it('handles missing credential in Google response gracefully', async () => {
-      let capturedCallback: ((response: { credential?: string }) => Promise<void>) | null = null
-      mockInitialize.mockImplementation((opts: any) => {
-        capturedCallback = opts.callback
-      })
-
-      renderLoginPage()
-      await waitFor(() => {
-        expect(mockInitialize).toHaveBeenCalled()
-      })
-
-      await capturedCallback!({})
-
-      expect(
-        await screen.findByText(/Không nhận được token xác thực từ Google/i)
-      ).toBeInTheDocument()
-      expect(postMock).not.toHaveBeenCalled()
-    })
-
-    it('handles network / connection error gracefully', async () => {
-      let capturedCallback: ((response: { credential?: string }) => Promise<void>) | null = null
-      mockInitialize.mockImplementation((opts: any) => {
-        capturedCallback = opts.callback
-      })
-
-      postMock.mockRejectedValueOnce(new Error('Network error'))
-
-      renderLoginPage()
-      await waitFor(() => {
-        expect(mockInitialize).toHaveBeenCalled()
-      })
-
-      await capturedCallback!({ credential: 'network-fail-token' })
-
-      expect(await screen.findByText('Network error')).toBeInTheDocument()
-    })
-
-    it('does not update state or navigate if callback fires after component unmount', async () => {
-      let capturedCallback: ((response: { credential?: string }) => Promise<void>) | null = null
-      mockInitialize.mockImplementation((opts: any) => {
-        capturedCallback = opts.callback
-      })
-
-      const { unmount } = renderLoginPage()
-      await waitFor(() => {
-        expect(mockInitialize).toHaveBeenCalled()
-      })
-
-      unmount()
-
-      await capturedCallback!({ credential: 'post-unmount-token' })
-
-      expect(postMock).not.toHaveBeenCalled()
-      expect(setUserMock).not.toHaveBeenCalled()
-      expect(navigateMock).not.toHaveBeenCalled()
-    })
-
-    it('displays user-friendly error when Google script loading, initialization, or button render fails', async () => {
-      // Giả lập renderButton quăng exception
-      mockRenderButton.mockImplementationOnce(() => {
-        throw new Error('Google GSI render error')
-      })
-
-      renderLoginPage()
-
-      expect(
-        await screen.findByText(/Không thể tải dịch vụ xác thực Google\. Vui lòng thử lại sau\./i)
-      ).toBeInTheDocument()
-
-      // Xác nhận form đăng nhập mật khẩu vẫn hoạt động bình thường
       expect(screen.getByRole('button', { name: 'Đăng nhập' })).not.toBeDisabled()
-      expect(screen.getByLabelText('Email')).not.toBeDisabled()
-      expect(screen.getByLabelText('Mật khẩu')).not.toBeDisabled()
+    })
+
+    it('surfaces user-friendly error when redirected back with ?google_error=cancelled', async () => {
+      renderLoginPage('/login?google_error=cancelled')
+
+      expect(
+        await screen.findByText(/Bạn đã hủy đăng nhập bằng Google/i)
+      ).toBeInTheDocument()
     })
   })
 })

@@ -69,10 +69,13 @@ Hệ thống sử dụng cơ chế **Google Identity Services (GIS) ID Token**:
      - `http://localhost:5173`
    - **Môi trường Production**:
      - `https://ai-chat-plum-gamma.vercel.app`
-6. **Authorized redirect URIs**:
-   - Google Identity Services (One Tap / Sign In button with credential callback) không yêu cầu redirect URI. Có thể để trống.
+6. **Authorized redirect URIs** (Bắt buộc cho luồng OAuth 2.0 Redirect chống chặn bởi Cốc Cốc Adblock / Brave Shields):
+   - **Môi trường Local**:
+     - `http://localhost:3000/api/auth/google/callback`
+   - **Môi trường Production**:
+     - `https://ai-chat-ua68.onrender.com/api/auth/google/callback`
 7. Bấm **CREATE**.
-8. Google sẽ hiển thị popup chứa **Your Client ID** (có dạng `xxxxxxx-xxxxxxxx.apps.googleusercontent.com`). Lưu lại giá trị này (không cần Client Secret cho luồng GIS client-side token verification).
+8. Google sẽ hiển thị popup chứa **Your Client ID** (`xxxxxxx-xxxxxxxx.apps.googleusercontent.com`) và **Your Client Secret** (`GOCSPX-...`). Lưu lại cả hai giá trị này cho backend.
 
 ---
 
@@ -93,18 +96,19 @@ VITE_GOOGLE_CLIENT_ID=xxxxxxx-xxxxxxxx.apps.googleusercontent.com
   4. Redeploy lại dự án để Vite build nhúng biến môi trường mới vào bundle.
 
 ### 3.2. Backend (`backend/.env` hoặc Render Dashboard)
-Khai báo Client ID để máy chủ Node.js xác thực trường `aud` (Audience) của ID token:
+Khai báo Client ID và Client Secret để máy chủ Node.js khởi chạy luồng OAuth 2.0 Authorization Code + PKCE và xác thực ID token:
 
 ```env
 GOOGLE_CLIENT_ID=xxxxxxx-xxxxxxxx.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=GOCSPX-xxxxxxxxxxxxxxxxxxxx
 ```
 
 - **Local**: Thêm vào tệp `backend/.env`.
 - **Production (Render)**:
   1. Truy cập Render Dashboard > Chọn Web Service `backend` (`ai-chat-ua68`).
-  2. Vào mục **Environment** > Thêm biến môi trường mới:
-     - Key: `GOOGLE_CLIENT_ID`
-     - Value: `xxxxxxx-xxxxxxxx.apps.googleusercontent.com`
+  2. Vào mục **Environment** > Thêm/kiểm tra 2 biến môi trường:
+     - `GOOGLE_CLIENT_ID`: `xxxxxxx-xxxxxxxx.apps.googleusercontent.com`
+     - `GOOGLE_CLIENT_SECRET`: `GOCSPX-xxxxxxxxxxxxxxxxxxxx`
   3. Lưu thay đổi (Render sẽ tự động redeploy dịch vụ).
 
 ---
