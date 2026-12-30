@@ -82,21 +82,52 @@ export const loadGoogleScript = (): Promise<void> => {
   }
 
   scriptLoadingPromise = new Promise<void>((resolve, reject) => {
+    const SCRIPT_TIMEOUT_MS = 10000
+    let settled = false
+
+    const finish = (error?: Error) => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      if (error) {
+        scriptLoadingPromise = null
+        reject(error)
+      } else {
+        resolve()
+      }
+    }
+
+    const onLoad = () => {
+      if (window.google?.accounts?.id) {
+        finish()
+      } else {
+        finish(new Error('Google Identity Services không khả dụng sau khi tải'))
+      }
+    }
+
+    const onError = () => {
+      finish(new Error('Không thể tải thư viện Google Identity Services'))
+    }
+
+    const timer = window.setTimeout(() => {
+      if (window.google?.accounts?.id) {
+        finish()
+      } else {
+        finish(new Error('Quá thời gian tải Google Identity Services'))
+      }
+    }, SCRIPT_TIMEOUT_MS)
+
     const existing = document.querySelector<HTMLScriptElement>(
       'script[src="https://accounts.google.com/gsi/client"]'
     )
 
     if (existing) {
       if (window.google?.accounts?.id) {
-        resolve()
+        finish()
         return
       }
-      existing.addEventListener('load', () => resolve(), { once: true })
-      existing.addEventListener(
-        'error',
-        () => reject(new Error('Không thể tải Google Identity Services')),
-        { once: true }
-      )
+      existing.addEventListener('load', onLoad, { once: true })
+      existing.addEventListener('error', onError, { once: true })
       return
     }
 
@@ -104,11 +135,8 @@ export const loadGoogleScript = (): Promise<void> => {
     script.src = 'https://accounts.google.com/gsi/client'
     script.async = true
     script.defer = true
-    script.onload = () => resolve()
-    script.onerror = () => {
-      scriptLoadingPromise = null
-      reject(new Error('Không thể tải thư viện Google Identity Services'))
-    }
+    script.onload = onLoad
+    script.onerror = onError
     document.head.appendChild(script)
   })
 

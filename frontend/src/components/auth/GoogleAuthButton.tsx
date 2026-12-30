@@ -4,6 +4,7 @@ export type GoogleAuthButtonStatus = 'idle' | 'busy' | 'ok'
 
 interface GoogleAuthButtonProps {
   status: GoogleAuthButtonStatus
+  ready?: boolean
   disabled?: boolean
   pressed?: boolean
   idleLabel: string
@@ -21,6 +22,7 @@ const prefersReducedMotion = (): boolean =>
 
 export function GoogleAuthButton({
   status,
+  ready = true,
   disabled = false,
   pressed = false,
   idleLabel,
@@ -38,7 +40,8 @@ export function GoogleAuthButton({
 
   const isBusy = status === 'busy'
   const isOk = status === 'ok'
-  const isInteractive = !disabled && !isBusy && !isOk
+  const isInteractive = ready && !disabled && !isBusy && !isOk
+  const showGsiButton = ready && !isBusy && !isOk
 
   // Smoothly animate label container width between idle / busy / ok labels (Prompt #401)
   useLayoutEffect(() => {
@@ -101,9 +104,10 @@ export function GoogleAuthButton({
 
   const wrapClasses = [
     'google-auth-wrap',
+    showGsiButton ? 'is-gsi-visible' : '',
     isBusy ? 'is-busy' : '',
     isOk ? 'is-ok' : '',
-    disabled ? 'is-disabled' : '',
+    disabled || !ready ? 'is-disabled' : '',
     pressed && isInteractive ? 'is-pressed' : '',
   ]
     .filter(Boolean)
@@ -123,7 +127,7 @@ export function GoogleAuthButton({
       data-status={status}
       aria-busy={isBusy || undefined}
     >
-      {/* Visual button layer faithful to Lucian UX/UI Prompt #401 */}
+      {/* Visual button layer for loading/busy/success states (Prompt #401) */}
       <div className={btnClasses} aria-hidden="true">
         <span className="google-auth-ic">
           <svg className="google-auth-g" viewBox="0 0 48 48">
@@ -169,7 +173,7 @@ export function GoogleAuthButton({
         </span>
       </div>
 
-      {/* Transparent official Google Identity Services hit-target overlay */}
+      {/* Visible official Google Identity Services button (must stay opacity: 1 for IOv2/FedCM) */}
       <div
         ref={gisContainerRef}
         data-testid="google-signin-button"

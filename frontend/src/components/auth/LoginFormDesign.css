@@ -321,6 +321,16 @@
     opacity 0.2s var(--ux-ease);
 }
 
+/* Hide custom visual layer while the official GIS button is visible and interactive */
+:is(.login-form-wrapper, .register-form-wrapper)
+  .google-auth-wrap.is-gsi-visible
+  .google-auth-btn {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
 :is(.login-form-wrapper, .register-form-wrapper) .google-auth-btn::after {
   content: "";
   position: absolute;
@@ -375,7 +385,7 @@
 }
 
 :is(.login-form-wrapper, .register-form-wrapper)
-  .google-auth-wrap.is-disabled
+  .google-auth-wrap.is-disabled:not(.is-gsi-visible)
   .google-auth-btn {
   opacity: 0.6;
 }
@@ -510,35 +520,40 @@
   filter: none;
 }
 
+/* Official GIS button slot: rendered visibly at opacity: 1 so Chrome IOv2/FedCM never drops clicks */
 :is(.login-form-wrapper, .register-form-wrapper) .google-auth-gsi-overlay {
   position: absolute;
   inset: 0;
   z-index: 2;
-  opacity: 0.0001;
+  width: 100%;
+  min-height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 20px;
-  overflow: hidden;
-  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
 }
 
-:is(.login-form-wrapper, .register-form-wrapper) .google-auth-gsi-overlay > div {
-  width: 100% !important;
-  height: 100% !important;
-  display: flex !important;
-  align-items: center;
-  justify-content: center;
+:is(.login-form-wrapper, .register-form-wrapper)
+  .google-auth-wrap.is-gsi-visible
+  .google-auth-gsi-overlay {
+  position: relative;
+  inset: auto;
+  opacity: 1;
+  pointer-events: auto;
 }
 
-:is(.login-form-wrapper, .register-form-wrapper) .google-auth-gsi-overlay iframe {
-  width: 100% !important;
-  min-height: 40px !important;
+:is(.login-form-wrapper, .register-form-wrapper)
+  .google-auth-wrap.is-gsi-visible.is-disabled
+  .google-auth-gsi-overlay {
+  opacity: 0.6;
+  pointer-events: none;
+  cursor: not-allowed;
 }
 
 :is(.login-form-wrapper, .register-form-wrapper) .google-auth-wrap.is-busy .google-auth-gsi-overlay,
-:is(.login-form-wrapper, .register-form-wrapper) .google-auth-wrap.is-ok .google-auth-gsi-overlay,
-:is(.login-form-wrapper, .register-form-wrapper) .google-auth-wrap.is-disabled .google-auth-gsi-overlay {
+:is(.login-form-wrapper, .register-form-wrapper) .google-auth-wrap.is-ok .google-auth-gsi-overlay {
+  opacity: 0;
   pointer-events: none;
   cursor: default;
 }
