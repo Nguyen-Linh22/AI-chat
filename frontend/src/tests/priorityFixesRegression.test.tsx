@@ -160,21 +160,28 @@ describe('Priority Fixes Integration Regressions (#2, #3, #4)', () => {
 
     await waitFor(() => {
       expect(screen.getByText('First reply')).toBeInTheDocument()
+      expect(textarea).not.toBeDisabled()
+      expect(textarea).toHaveValue('')
     }, { timeout: 3000 })
 
     expect(firstSignalAborted).toBe(false)
     expect(getMessagesMock).not.toHaveBeenCalled()
 
-    // Wait for ChatInput 1500ms cooldown to expire before sending 2nd message
-    await new Promise((resolve) => setTimeout(resolve, 1600))
+    await user.type(textarea, 'Hello 2')
 
-    await user.type(textarea, 'Hello 2{Enter}')
+    // Wait for ChatInput 1500ms cooldown to expire before submitting 2nd message
+    const sendButton = screen.getByRole('button', { name: 'Gửi' })
+    await waitFor(() => {
+      expect(sendButton).not.toBeDisabled()
+    }, { timeout: 3000 })
+
+    await user.click(sendButton)
 
     await waitFor(() => {
       expect(screen.getByText('Second reply')).toBeInTheDocument()
+      expect(observedSecondStreamTexts.length).toBeGreaterThan(0)
     }, { timeout: 3000 })
 
-    expect(observedSecondStreamTexts.length).toBeGreaterThan(0)
     expect(observedSecondStreamTexts[0]).not.toContain('First reply')
     expect(observedSecondStreamTexts[0].startsWith('Second')).toBe(true)
   }, 15000)
